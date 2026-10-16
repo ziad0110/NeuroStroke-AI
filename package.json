@@ -1,0 +1,14 @@
+{
+  "name": "neurostroke-evidence-studio",
+  "private": true,
+  "workspaces": ["apps/web"],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "lint": "npm run lint --workspace apps/web",
+    "typecheck": "npm run typecheck --workspace apps/web",
+    "test:e2e": "npm run test:e2e --workspace apps/web",
+    "format:check": "prettier --check apps/web/src"
+  },
+  "devDependencies": { "prettier": "3.6.2" }
+}

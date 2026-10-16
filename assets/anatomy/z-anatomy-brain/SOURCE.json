@@ -1,0 +1,159 @@
+{
+  "repository": "https://github.com/itayinbarr/brainproject",
+  "revision": "2929e94f521a8ddceab26bc100a98dc06b0da060",
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "retrieved_at_utc": "2026-10-15T18:02:08.600983+00:00",
+  "purpose": "General anatomical reference only; not a patient scan, model prediction, or validated study atlas",
+  "geometry_modified": false,
+  "files": [
+    {
+      "path": "brain.glb",
+      "source_url": "https://raw.githubusercontent.com/itayinbarr/brainproject/2929e94f521a8ddceab26bc100a98dc06b0da060/brain-atlas/models/brain.glb",
+      "bytes": 4650816,
+      "sha256": "76a49ea4526a4880613aec7a02756bd7301b0b9d0680d7cae33e197b672c5453"
+    },
+    {
+      "path": "manifest.json",
+      "source_url": "https://raw.githubusercontent.com/itayinbarr/brainproject/2929e94f521a8ddceab26bc100a98dc06b0da060/brain-atlas/models/manifest.json",
+      "bytes": 232455,
+      "sha256": "66c32355e02c3ba5fadf3b3bdb61b18c619162d6c5ee2083262e59bed4274d93"
+    },
+    {
+      "path": "UPSTREAM-LICENSE.txt",
+      "source_url": "https://raw.githubusercontent.com/itayinbarr/brainproject/2929e94f521a8ddceab26bc100a98dc06b0da060/LICENSE",
+      "bytes": 13448,
+      "sha256": "c8ae081bfc6dbc99f98a4ade5ade798eda4be4d1c6c8a34205b9d084a03e8c26"
+    },
+    {
+      "path": "UPSTREAM-README.md",
+      "source_url": "https://raw.githubusercontent.com/itayinbarr/brainproject/2929e94f521a8ddceab26bc100a98dc06b0da060/README.md",
+      "bytes": 12694,
+      "sha256": "853343baf26929ecee41e47a05ea6e653da74badb1d1a6a256cb66900a18e04b"
+    },
+    {
+      "path": "UPSTREAM-REGISTRATION.md",
+      "source_url": "https://raw.githubusercontent.com/itayinbarr/brainproject/2929e94f521a8ddceab26bc100a98dc06b0da060/docs/registration.md",
+      "bytes": 14980,
+      "sha256": "90559c66ea9c17a14ac300451c9bf069f561eedf97467eb0be9b933d9f14383b"
+    }
+  ],
+  "verification": {
+    "format": "glTF 2.0 binary",
+    "bytes": 4650816,
+    "size_mib": 4.44,
+    "mesh_count": 437,
+    "node_count": 437,
+    "primitive_count": 563,
+    "declared_vertices": 853972,
+    "declared_triangles": 1383522,
+    "extensions_required": [
+      "KHR_draco_mesh_compression"
+    ],
+    "extensions_used": [
+      "KHR_draco_mesh_compression",
+      "KHR_materials_ior",
+      "KHR_materials_specular"
+    ],
+    "external_buffers": false,
+    "manifest_structures": 437,
+    "manifest_categories": {
+      "cortex": 128,
+      "cranial_nerves": 44,
+      "brainstem": 30,
+      "tracts": 54,
+      "diencephalon": 41,
+      "arteries": 48,
+      "white_matter": 9,
+      "veins_sinuses": 17,
+      "cerebellum": 33,
+      "deep_grey": 23,
+      "ventricles": 7,
+      "meninges_dura": 3
+    },
+    "checks": [
+      "GLB magic/version/declared byte length",
+      "glTF JSON asset version",
+      "nonempty meshes/nodes",
+      "self-contained buffers and textures"
+    ],
+    "geometry_decode_validated": true,
+    "clinical_validity_assessed": false,
+    "decoded_geometry_count": 563,
+    "decoded_vertices": 853972,
+    "decoded_triangles": 1383522,
+    "source_scene_bounds_metres": [
+      [
+        -0.07624156773090363,
+        1.1049188375473022,
+        -0.11238078027963638
+      ],
+      [
+        0.0762416273355484,
+        1.7018662691116333,
+        0.08802337199449539
+      ]
+    ],
+    "validator_tool_versions": {
+      "trimesh": "5.1.1",
+      "DracoPy": "2.2.0",
+      "numpy": "2.5.4"
+    }
+  },
+  "derived_surface": {
+    "path": "brain-surface.ply",
+    "license": "CC-BY-SA-4.0",
+    "sha256": "8fa0fff35d30f0635bfeeaa1072ba43a40d74aaaeb2d523629ed82fe03f39f7c",
+    "bytes": 6963475,
+    "triangles": 320665,
+    "vertices": 174658,
+    "selected_primitives_by_category": {
+      "cerebellum": 33,
+      "cortex": 254,
+      "brainstem": 30
+    },
+    "source_to_display_affine": [
+      [
+        1000.0,
+        0.0,
+        0.0,
+        -0.0004917383193969727
+      ],
+      [
+        0.0,
+        0.0,
+        -1000.0,
+        -8.782453835010529
+      ],
+      [
+        0.0,
+        1000.0,
+        0.0,
+        -1619.218111038208
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "display_units": "mm",
+    "display_axes": "Z-up; anatomical left/right and RAS/MNI correspondence NOT independently verified",
+    "bounds_mm": [
+      [
+        -68.88724863529205,
+        -90.34954756498337,
+        -80.41656017303467
+      ],
+      [
+        68.88724863529205,
+        90.34954756498337,
+        80.41656017303467
+      ]
+    ],
+    "changes": "Select cortex/cerebellum/brainstem, bake source node transforms, centre, convert Y-up metres to Z-up display mm, merge and assign neutral vertex colour. No smoothing, decimation or synthetic lesion.",
+    "registered_to_any_study": false,
+    "roundtrip_geometry_validated": true
+  }
+}

@@ -1,0 +1,7 @@
+NeuroStroke AI — Codex Starter Bundle
+====================================
+1. Open NeuroStroke_AI_Codex_Master_Prompt_AR.md and copy its full contents into your Codex conversation.
+2. Attach or place NeuroStroke_AI_PostgreSQL_Schema_v1.sql inside the repository as a reference schema.
+3. Attach or place a_detailed_futuristic_dark_themed_ui_dashboard_il.png as a UI moodboard/reference (not as the actual interface).
+4. Ask Codex to inspect these assets and start implementing Phase 0 and Phase 1.
+5. Do NOT treat any example MRI images or statistics shown in the reference design as actual clinical/model results.

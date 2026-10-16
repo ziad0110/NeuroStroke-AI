@@ -1,0 +1,34 @@
+'use client';
+import Link from 'next/link';
+import { Plus } from 'lucide-react';
+import { useLocale } from '@/lib/i18n';
+import { useResource } from '@/lib/use-resource';
+import { type Study } from '@/lib/api';
+import { Loading, ErrorState, PageHeading } from '@/components/ui';
+import { StudyTable } from '@/components/studies';
+export default function Studies() {
+  const { t } = useLocale();
+  const { data, error, loading, reload } = useResource<Study[]>('/studies');
+  return (
+    <>
+      <PageHeading
+        eyebrow="RESEARCH / MRI"
+        title={t('studies')}
+        description={t('notPatient')}
+        action={
+          <Link className="button primary" href="/studies/new">
+            <Plus size={17} />
+            {t('new')}
+          </Link>
+        }
+      />
+      {loading ? (
+        <Loading />
+      ) : error ? (
+        <ErrorState error={error} retry={reload} />
+      ) : (
+        <StudyTable studies={data || []} />
+      )}
+    </>
+  );
+}
