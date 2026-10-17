@@ -1,14 +1,14 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
-export function useResource<T>(path: string) {
+export function useResource<T>(path: string | null) {
   const [result, setResult] = useState<{
-    path: string;
+    path: string | null;
     version: number;
     data: T | null;
     error: Error | null;
     loading: boolean;
-  }>({ path, version: 0, data: null, error: null, loading: true });
+  }>({ path, version: 0, data: null, error: null, loading: !!path });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   useEffect(() => {

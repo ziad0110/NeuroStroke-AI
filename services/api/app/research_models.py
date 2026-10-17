@@ -280,3 +280,48 @@ class ResearchReport(TenantIdentity, Base):
             ["project_id", "study_id"], ["studies.project_id", "studies.id"], name="fk_report_study"
         ),
     )
+
+
+class Experiment(TenantIdentity, Base):
+    __tablename__ = "experiments"
+    name: Mapped[str] = mapped_column(String(160))
+    objective: Mapped[str | None] = mapped_column(String(1024))
+    snapshot_id: Mapped[str] = mapped_column(String(36))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "snapshot_id"],
+            ["dataset_snapshots.project_id", "dataset_snapshots.id"],
+            name="fk_experiment_snapshot",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_experiment_project_id"),
+    )
+
+
+class ExperimentRun(TenantIdentity, Base):
+    __tablename__ = "experiment_runs"
+    experiment_id: Mapped[str] = mapped_column(String(36))
+    model_version_id: Mapped[str] = mapped_column(String(36))
+    split: Mapped[str] = mapped_column(String(8), default="val")
+    parameters: Mapped[dict] = mapped_column(JSON, default=dict)
+    code_commit: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="completed")
+    aggregated_metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    case_results: Mapped[list] = mapped_column(JSON, default=list)
+    provenance: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "experiment_id"],
+            ["experiments.project_id", "experiments.id"],
+            name="fk_run_experiment",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "model_version_id"],
+            ["model_versions.project_id", "model_versions.id"],
+            name="fk_run_model_version",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_experiment_run_project_id"),
+        CheckConstraint("split in ('val', 'test')", name="ck_experiment_run_split"),
+    )
+

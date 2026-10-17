@@ -202,3 +202,110 @@ def test_challenge_runs_and_degradation_metrics(signed):
     )
     assert invalid.status_code == 422
 
+
+def test_experiments_and_batch_benchmark_runs(signed):
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
+    project = study["project_id"]
+    model = next(m for m in signed.get("/api/v1/models").json() if m["adapter"] == "fixture")
+
+    # Create dataset source, dataset, cases, and snapshot
+    source = signed.post(
+        "/api/v1/data-sources",
+        json={
+            "project_id": project,
+            "name": "Benchmark evaluation source",
+            "license_text": "Scientific research data license",
+            "permission_confirmed": True,
+        },
+    ).json()
+
+    dataset = signed.post(
+        "/api/v1/datasets",
+        json={
+            "project_id": project,
+            "name": "Benchmark test dataset",
+            "source_id": source["id"],
+            "required_sequences": ["DWI"],
+        },
+    ).json()
+
+    signed.post(f"/api/v1/datasets/{dataset['id']}/cases", json={"study_id": study["id"], "split": "val"})
+    snapshot = signed.post(f"/api/v1/datasets/{dataset['id']}/snapshots").json()
+
+    # Create experiment
+    exp_res = signed.post(
+        "/api/v1/experiments",
+        json={
+            "name": "Ischemic Lesion Benchmark v1",
+            "objective": "Compare model segmentation accuracy on val split",
+            "snapshot_id": snapshot["id"],
+        },
+    )
+    assert exp_res.status_code == 201, exp_res.text
+    experiment = exp_res.json()
+    assert experiment["name"] == "Ischemic Lesion Benchmark v1"
+    assert experiment["snapshot_id"] == snapshot["id"]
+
+    # List experiments
+    exp_list = signed.get(f"/api/v1/experiments?project_id={project}")
+    assert exp_list.status_code == 200
+    assert any(e["id"] == experiment["id"] for e in exp_list.json())
+
+    # Run benchmark on val split
+    run_res = signed.post(
+        f"/api/v1/experiments/{experiment['id']}/runs",
+        json={
+            "model_version_id": model["id"],
+            "split": "val",
+            "parameters": {"threshold": 0.5},
+        },
+    )
+    assert run_res.status_code == 201, run_res.text
+    run = run_res.json()
+    assert run["experiment_id"] == experiment["id"]
+    assert run["model_version_id"] == model["id"]
+    assert run["status"] == "completed"
+    assert run["aggregated_metrics"]["case_count"] == 1
+    assert run["aggregated_metrics"]["evaluated_count"] == 1
+    assert run["aggregated_metrics"]["dice"]["mean"] == pytest.approx(1.0)
+    assert run["aggregated_metrics"]["dice"]["median"] == pytest.approx(1.0)
+    assert len(run["case_results"]) == 1
+    assert run["case_results"][0]["study_code"] == study["study_code"]
+    assert run["case_results"][0]["status"] == "evaluated"
+    assert run["case_results"][0]["dice"] == pytest.approx(1.0)
+
+    # Check runs for experiment
+    runs = signed.get(f"/api/v1/experiments/{experiment['id']}/runs")
+    assert runs.status_code == 200
+    assert len(runs.json()) == 1
+
+    # Check run detail
+    run_detail = signed.get(f"/api/v1/experiment-runs/{run['id']}")
+    assert run_detail.status_code == 200
+    assert run_detail.json()["id"] == run["id"]
+
+    # Check leaderboard
+    lb = signed.get(f"/api/v1/experiments/leaderboard?snapshot_id={snapshot['id']}&split=val")
+    assert lb.status_code == 200
+    lb_data = lb.json()
+    assert lb_data["snapshot_id"] == snapshot["id"]
+    assert len(lb_data["leaderboard"]) >= 1
+    assert lb_data["leaderboard"][0]["id"] == run["id"]
+    assert lb_data["leaderboard"][0]["aggregated_metrics"]["dice"]["mean"] == pytest.approx(1.0)
+
+    # Test held-out test split requires attestation
+    test_run_fail = signed.post(
+        f"/api/v1/experiments/{experiment['id']}/runs",
+        json={
+            "model_version_id": model["id"],
+            "split": "test",
+            "training_exclusion_confirmed": False,
+        },
+    )
+    assert test_run_fail.status_code == 422
+
+

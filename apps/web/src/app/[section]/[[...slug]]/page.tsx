@@ -24,6 +24,7 @@ import { ProjectAdmin } from '@/components/project-admin';
 import { AccountSecurity } from '@/components/account-security';
 import { ScienceWorkbench } from '@/components/science-workbench';
 import { ChallengeLab } from '@/components/challenge-lab';
+import { ExperimentWorkbench } from '@/components/experiment-workbench';
 export default function ModulePage({
   params,
 }: {
@@ -58,6 +59,8 @@ export default function ModulePage({
       />
       {section === 'models' ? (
         <ModelRegistry id={slug?.[0]} />
+      ) : section === 'experiments' ? (
+        <ExperimentWorkbench account={me.data!} id={slug?.[0]} runId={slug?.[2]} />
       ) : section === 'datasets' ? (
         <DatasetManager account={me.data!} id={slug?.[0]} />
       ) : section === 'annotations' ? (

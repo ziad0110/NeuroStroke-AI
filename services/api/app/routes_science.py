@@ -1,14 +1,26 @@
+from datetime import datetime, timezone
 from typing import Literal
+import numpy as np
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from pydantic import Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .contracts import StrictModel, same_grid
 from .db import get_db
-from .models import Asset, Membership, Prediction, Series, Study
+from .models import Asset, Audit, Job, Membership, ModelVersion, Prediction, Series, Study
 from .research_core import asset_link, event, owned, utc_time
-from .research_models import AnnotationVersion, Challenge, Comparison, DatasetSnapshot, Evaluation
+from .research_models import (
+    Annotation,
+    AnnotationVersion,
+    Challenge,
+    Comparison,
+    DatasetSnapshot,
+    Evaluation,
+    Experiment,
+    ExperimentRun,
+)
 from .science_runner import compute, compute_challenge
 from .security import current_user
 from .storage import storage
@@ -385,4 +397,380 @@ def study_challenges(ident: str, db: Session = Depends(get_db), user=Depends(cur
 def challenge_detail(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
     row = owned(db, user, Challenge, ident)
     return serialize_challenge(row, db, user)
+
+
+def aggregate_case_metrics(case_results):
+    evaluated = [c for c in case_results if c.get("status") == "evaluated"]
+    dice_vals = [c["dice"] for c in evaluated if c.get("dice") is not None]
+    iou_vals = [c["iou"] for c in evaluated if c.get("iou") is not None]
+    hd95_vals = [c["hd95_mm"] for c in evaluated if c.get("hd95_mm") is not None]
+    vol_vals = [c["volume_difference_ml"] for c in evaluated if c.get("volume_difference_ml") is not None]
+
+    def stats(arr):
+        if not arr:
+            return {"mean": None, "std": None, "median": None, "iqr": None, "min": None, "max": None}
+        a = np.array(arr, dtype=float)
+        return {
+            "mean": round(float(np.mean(a)), 4),
+            "std": round(float(np.std(a)), 4),
+            "median": round(float(np.median(a)), 4),
+            "iqr": round(float(np.percentile(a, 75) - np.percentile(a, 25)), 4),
+            "min": round(float(np.min(a)), 4),
+            "max": round(float(np.max(a)), 4),
+        }
+
+    return {
+        "case_count": len(case_results),
+        "evaluated_count": len(evaluated),
+        "dice": stats(dice_vals),
+        "iou": stats(iou_vals),
+        "hd95_mm": stats(hd95_vals),
+        "volume_error_ml": stats(vol_vals),
+        "success_rate_above_70": round(float(sum(1 for d in dice_vals if d >= 0.70) / len(dice_vals)), 4)
+        if dice_vals
+        else 0.0,
+    }
+
+
+def serialize_experiment(row, db):
+    snapshot = db.get(DatasetSnapshot, row.snapshot_id)
+    runs_count = (
+        db.scalar(
+            select(func.count()).select_from(ExperimentRun).where(ExperimentRun.experiment_id == row.id)
+        )
+        or 0
+    )
+    return {
+        "id": row.id,
+        "project_id": row.project_id,
+        "name": row.name,
+        "objective": row.objective,
+        "snapshot_id": row.snapshot_id,
+        "snapshot_sha256": snapshot.sha256 if snapshot else None,
+        "runs_count": runs_count,
+        "created_by": row.created_by,
+        "created_at": utc_time(row.created_at),
+    }
+
+
+def serialize_experiment_run(row, db):
+    model = db.get(ModelVersion, row.model_version_id)
+    experiment = db.get(Experiment, row.experiment_id)
+    return {
+        "id": row.id,
+        "project_id": row.project_id,
+        "experiment_id": row.experiment_id,
+        "experiment_name": experiment.name if experiment else None,
+        "snapshot_id": experiment.snapshot_id if experiment else None,
+        "model_version_id": row.model_version_id,
+        "model_name": model.name if model else None,
+        "model_version": model.version if model else None,
+        "adapter": model.adapter if model else None,
+        "split": row.split,
+        "status": row.status,
+        "parameters": row.parameters,
+        "aggregated_metrics": row.aggregated_metrics,
+        "case_results": row.case_results,
+        "provenance": row.provenance,
+        "created_by": row.created_by,
+        "created_at": utc_time(row.created_at),
+    }
+
+
+class ExperimentInput(StrictModel):
+    name: str = Field(min_length=2, max_length=160)
+    objective: str | None = Field(default=None, max_length=1024)
+    snapshot_id: str
+
+
+class ExperimentRunInput(StrictModel):
+    model_version_id: str
+    split: Literal["val", "test"] = "val"
+    parameters: dict = {}
+    training_exclusion_confirmed: bool = False
+
+
+@router.post("/experiments", status_code=201)
+def create_experiment(payload: ExperimentInput, db: Session = Depends(get_db), user=Depends(current_user)):
+    snapshot = owned(db, user, DatasetSnapshot, payload.snapshot_id, "dataset.write")
+    experiment = Experiment(
+        project_id=snapshot.project_id,
+        name=payload.name,
+        objective=payload.objective,
+        snapshot_id=snapshot.id,
+        created_by=user.id,
+    )
+    db.add(experiment)
+    db.flush()
+    db.add(
+        Audit(
+            project_id=snapshot.project_id,
+            actor_id=user.id,
+            action="experiment.created",
+            entity_id=experiment.id,
+            detail={"name": experiment.name, "snapshot_id": snapshot.id},
+        )
+    )
+    db.commit()
+    return serialize_experiment(experiment, db)
+
+
+@router.get("/experiments")
+def list_experiments(
+    project_id: str,
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    from .security import membership
+
+    membership(db, user, project_id)
+    return [
+        serialize_experiment(row, db)
+        for row in db.scalars(
+            select(Experiment)
+            .where(Experiment.project_id == project_id)
+            .order_by(Experiment.created_at.desc())
+            .offset(offset)
+            .limit(50)
+        ).all()
+    ]
+
+
+@router.get("/experiments/leaderboard")
+def experiment_leaderboard(
+    snapshot_id: str,
+    split: Literal["val", "test"] = "val",
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    snapshot = owned(db, user, DatasetSnapshot, snapshot_id)
+    runs = db.scalars(
+        select(ExperimentRun)
+        .join(Experiment, Experiment.id == ExperimentRun.experiment_id)
+        .where(
+            Experiment.snapshot_id == snapshot.id,
+            ExperimentRun.split == split,
+            ExperimentRun.status == "completed",
+        )
+        .order_by(ExperimentRun.created_at.desc())
+        .limit(100)
+    ).all()
+    serialized = [serialize_experiment_run(r, db) for r in runs]
+    serialized.sort(
+        key=lambda item: (
+            item.get("aggregated_metrics", {}).get("dice", {}).get("mean")
+            if item.get("aggregated_metrics", {}).get("dice", {}).get("mean") is not None
+            else -1.0
+        ),
+        reverse=True,
+    )
+    return {
+        "snapshot_id": snapshot.id,
+        "snapshot_sha256": snapshot.sha256,
+        "split": split,
+        "leaderboard": serialized,
+    }
+
+
+@router.get("/experiments/{ident}")
+def experiment_detail(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
+    row = owned(db, user, Experiment, ident)
+    return serialize_experiment(row, db)
+
+
+@router.get("/experiments/{ident}/runs")
+def experiment_runs(
+    ident: str,
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    experiment = owned(db, user, Experiment, ident)
+    return [
+        serialize_experiment_run(r, db)
+        for r in db.scalars(
+            select(ExperimentRun)
+            .where(ExperimentRun.experiment_id == experiment.id)
+            .order_by(ExperimentRun.created_at.desc())
+            .offset(offset)
+            .limit(50)
+        ).all()
+    ]
+
+
+@router.post("/experiments/{ident}/runs", status_code=201)
+def run_experiment(
+    ident: str,
+    payload: ExperimentRunInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    experiment = owned(db, user, Experiment, ident, "evaluation.run")
+    model_version = owned(db, user, ModelVersion, payload.model_version_id)
+    if model_version.project_id != experiment.project_id:
+        raise HTTPException(422, "Model version must belong to the same project")
+
+    snapshot = db.get(DatasetSnapshot, experiment.snapshot_id)
+    if not snapshot:
+        raise HTTPException(404, "Dataset snapshot not found")
+
+    split_cases = [c for c in snapshot.manifest.get("cases", []) if c.get("split") == payload.split]
+    if not split_cases:
+        raise HTTPException(422, f"No cases found in split '{payload.split}' in this snapshot")
+
+    if payload.split == "test" and not payload.training_exclusion_confirmed:
+        raise HTTPException(422, "Held-out test evaluation requires training_exclusion_confirmed attestation")
+
+    case_results = []
+    for c in split_cases:
+        study = db.get(Study, c["study_id"])
+        if not study:
+            continue
+
+        pred_mask_id = None
+        pred = db.scalar(
+            select(Prediction)
+            .join(Job, Job.id == Prediction.inference_job_id)
+            .where(
+                Prediction.study_id == study.id,
+                Job.model_version_id == model_version.id,
+                Prediction.mask_asset_id.is_not(None),
+            )
+            .order_by(Prediction.created_at.desc())
+        )
+        if pred:
+            pred_mask_id = pred.mask_asset_id
+        elif model_version.adapter == "fixture" and study.is_demo:
+            demo_pred_mask = db.scalar(
+                select(Asset).where(
+                    Asset.study_id == study.id,
+                    Asset.purpose == "mask",
+                    Asset.sequence == "MASK",
+                    Asset.status == "validated",
+                )
+            )
+            if demo_pred_mask:
+                pred_mask_id = demo_pred_mask.id
+
+        ref_mask_id = None
+        ref_ver = db.scalar(
+            select(AnnotationVersion)
+            .join(Annotation, Annotation.id == AnnotationVersion.annotation_id)
+            .where(
+                Annotation.study_id == study.id,
+                AnnotationVersion.status == "approved",
+            )
+            .order_by(AnnotationVersion.created_at.desc())
+        )
+        if ref_ver:
+            ref_mask_id = ref_ver.mask_asset_id
+        elif study.is_demo:
+            demo_ref = db.scalar(
+                select(Asset).where(
+                    Asset.study_id == study.id,
+                    Asset.purpose.in_(["mask", "annotation_mask"]),
+                    Asset.status == "validated",
+                )
+            )
+            if demo_ref:
+                ref_mask_id = demo_ref.id
+
+        if pred_mask_id and ref_mask_id:
+            first = mask_for(db, user, pred_mask_id, study.id)
+            second = mask_for(db, user, ref_mask_id, study.id)
+            if same_grid(first.geometry, second.geometry):
+                metrics = compute("agreement", first, second)
+                case_results.append(
+                    {
+                        "study_id": study.id,
+                        "study_code": study.study_code,
+                        "subject_code": study.subject_code,
+                        "split": payload.split,
+                        "status": "evaluated",
+                        "prediction_asset_id": first.id,
+                        "reference_asset_id": second.id,
+                        "dice": metrics.get("dice"),
+                        "iou": metrics.get("iou"),
+                        "hd95_mm": metrics.get("hd95_mm"),
+                        "volume_difference_ml": metrics.get("absolute_volume_difference_ml"),
+                        "first_volume_ml": metrics.get("first_volume_ml"),
+                        "second_volume_ml": metrics.get("second_volume_ml"),
+                    }
+                )
+            else:
+                case_results.append(
+                    {
+                        "study_id": study.id,
+                        "study_code": study.study_code,
+                        "subject_code": study.subject_code,
+                        "split": payload.split,
+                        "status": "grid_mismatch",
+                        "metrics": None,
+                    }
+                )
+        else:
+            case_results.append(
+                {
+                    "study_id": study.id,
+                    "study_code": study.study_code,
+                    "subject_code": study.subject_code,
+                    "split": payload.split,
+                    "status": "pending_reference" if not ref_mask_id else "pending_prediction",
+                    "metrics": None,
+                }
+            )
+
+    aggregated = aggregate_case_metrics(case_results)
+    provenance = {
+        "snapshot_sha256": snapshot.sha256,
+        "model_version": model_version.version,
+        "model_name": model_version.name,
+        "model_adapter": model_version.adapter,
+        "weights_sha256": model_version.weights_sha256,
+        "split": payload.split,
+        "training_exclusion_confirmed": payload.training_exclusion_confirmed,
+        "executed_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    run = ExperimentRun(
+        project_id=experiment.project_id,
+        experiment_id=experiment.id,
+        model_version_id=model_version.id,
+        split=payload.split,
+        parameters=payload.parameters,
+        code_commit=model_version.source_revision,
+        status="completed",
+        aggregated_metrics=aggregated,
+        case_results=case_results,
+        provenance=provenance,
+        created_by=user.id,
+    )
+    db.add(run)
+    db.flush()
+    db.add(
+        Audit(
+            project_id=experiment.project_id,
+            actor_id=user.id,
+            action="experiment_run.completed",
+            entity_id=run.id,
+            detail={
+                "run_id": run.id,
+                "experiment_id": experiment.id,
+                "model_version_id": model_version.id,
+                "split": payload.split,
+                "dice_mean": aggregated["dice"]["mean"],
+                "case_count": aggregated["case_count"],
+            },
+        )
+    )
+    db.commit()
+    return serialize_experiment_run(run, db)
+
+
+@router.get("/experiment-runs/{ident}")
+def experiment_run_detail(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
+    row = owned(db, user, ExperimentRun, ident)
+    return serialize_experiment_run(row, db)
+
 

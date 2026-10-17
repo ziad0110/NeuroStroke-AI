@@ -352,3 +352,33 @@ def freeze_snapshot(ident: str, db: Session = Depends(get_db), user=Depends(curr
 def snapshot_detail(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
     snapshot = owned(db, user, DatasetSnapshot, ident)
     return {"id": snapshot.id, "sha256": snapshot.sha256, "manifest": snapshot.manifest, "locked": True}
+
+
+@router.get("/dataset-snapshots")
+def list_snapshots(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    membership(db, user, project_id)
+    snapshots = db.scalars(
+        select(DatasetSnapshot)
+        .where(DatasetSnapshot.project_id == project_id)
+        .order_by(DatasetSnapshot.created_at.desc())
+        .limit(100)
+    ).all()
+    result = []
+    for s in snapshots:
+        dataset = db.get(Dataset, s.dataset_id)
+        result.append(
+            {
+                "id": s.id,
+                "dataset_id": s.dataset_id,
+                "dataset_name": dataset.name if dataset else None,
+                "sha256": s.sha256,
+                "case_count": len(s.manifest.get("cases", [])),
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+            }
+        )
+    return result
+
