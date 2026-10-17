@@ -229,6 +229,62 @@ export type TrustMapRun = {
   created_at: string;
   created_by: string;
 };
+export type TemporalMetrics = {
+  pipeline_version: string;
+  baseline_volume_ml: number;
+  followup_volume_ml: number;
+  volume_change_ml: number;
+  volume_change_percent: number;
+  persistent_core_volume_ml: number;
+  expansion_volume_ml: number;
+  contraction_volume_ml: number;
+  voxel_count_baseline: number;
+  voxel_count_followup: number;
+  voxel_count_core: number;
+  voxel_count_expansion: number;
+  voxel_count_contraction: number;
+  dice_overlap: number | null;
+  jaccard_overlap: number | null;
+  time_interval_days: number | null;
+  growth_rate_ml_per_day: number | null;
+  evolution_trajectory: 'expansion' | 'contraction' | 'stable';
+  interpretation: string;
+};
+export type TemporalAnalysis = {
+  id: string;
+  project_id: string;
+  subject_id: string;
+  baseline_study_id: string;
+  baseline_study_code: string | null;
+  followup_study_id: string;
+  followup_study_code: string | null;
+  baseline_mask_asset_id: string;
+  followup_mask_asset_id: string;
+  baseline_mask_url: string | null;
+  followup_mask_url: string | null;
+  evolution_map_asset_id: string | null;
+  evolution_map_url: string | null;
+  name: string;
+  time_interval_days: number | null;
+  metrics: TemporalMetrics;
+  provenance: Record<string, unknown>;
+  status: 'completed' | 'failed' | 'processing';
+  created_by: string;
+  created_at: string;
+};
+export type SubjectStudySummary = {
+  id: string;
+  study_code: string;
+  subject_code: string;
+  created_at: string;
+  is_demo: boolean;
+  masks: Array<{
+    id: string;
+    purpose: string;
+    sequence: string;
+    created_at: string;
+  }>;
+};
 export class ApiError extends Error {
   constructor(
     public status: number,

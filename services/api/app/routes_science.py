@@ -21,6 +21,7 @@ from .research_models import (
     Experiment,
     ExperimentRun,
     PreprocessingRun,
+    TemporalAnalysis,
     TrustMapRun,
 )
 from .science_runner import (
@@ -28,6 +29,7 @@ from .science_runner import (
     compute_challenge,
     compute_mask_inverse_mapping,
     compute_preprocessing,
+    compute_temporal_evolution,
     compute_trustmap,
 )
 from .security import current_user
@@ -1233,3 +1235,235 @@ def get_trustmap_run(
 ):
     run = owned(db, user, TrustMapRun, ident)
     return serialize_trustmap_run(run, user, db)
+
+
+class TemporalAnalysisInput(StrictModel):
+    baseline_study_id: str
+    followup_study_id: str
+    baseline_mask_asset_id: str
+    followup_mask_asset_id: str
+    time_interval_days: float | None = Field(default=None, ge=0.0, le=3650.0)
+    name: str = Field(default="Longitudinal Lesion Evolution", min_length=1, max_length=160)
+
+
+def serialize_temporal_analysis(run: TemporalAnalysis, user, db: Session):
+    evo_asset = db.get(Asset, run.evolution_map_asset_id) if run.evolution_map_asset_id else None
+    t1_mask = db.get(Asset, run.baseline_mask_asset_id) if run.baseline_mask_asset_id else None
+    t2_mask = db.get(Asset, run.followup_mask_asset_id) if run.followup_mask_asset_id else None
+    baseline_study = db.get(Study, run.baseline_study_id)
+    followup_study = db.get(Study, run.followup_study_id)
+    return {
+        "id": run.id,
+        "project_id": run.project_id,
+        "subject_id": run.subject_id,
+        "baseline_study_id": run.baseline_study_id,
+        "baseline_study_code": baseline_study.study_code if baseline_study else None,
+        "followup_study_id": run.followup_study_id,
+        "followup_study_code": followup_study.study_code if followup_study else None,
+        "baseline_mask_asset_id": run.baseline_mask_asset_id,
+        "followup_mask_asset_id": run.followup_mask_asset_id,
+        "baseline_mask_url": asset_link(t1_mask, user) if t1_mask else None,
+        "followup_mask_url": asset_link(t2_mask, user) if t2_mask else None,
+        "evolution_map_asset_id": run.evolution_map_asset_id,
+        "evolution_map_url": asset_link(evo_asset, user) if evo_asset else None,
+        "name": run.name,
+        "time_interval_days": run.time_interval_days,
+        "metrics": run.metrics,
+        "provenance": run.provenance,
+        "status": run.status,
+        "created_by": run.created_by,
+        "created_at": utc_time(run.created_at),
+    }
+
+
+@router.post("/temporal-analyses", status_code=201)
+def create_temporal_analysis(
+    payload: TemporalAnalysisInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    if payload.baseline_study_id == payload.followup_study_id:
+        raise HTTPException(422, "Baseline and follow-up must be distinct studies")
+
+    t1_study = owned(db, user, Study, payload.baseline_study_id, "evaluation.run")
+    t2_study = owned(db, user, Study, payload.followup_study_id, "evaluation.run")
+
+    if t1_study.project_id != t2_study.project_id:
+        raise HTTPException(422, "Both studies must belong to the same project")
+
+    if not t1_study.subject_id or not t2_study.subject_id or t1_study.subject_id != t2_study.subject_id:
+        raise HTTPException(
+            422,
+            "Longitudinal temporal analysis requires both studies to belong to the same patient subject",
+        )
+
+    t1_asset = owned(db, user, Asset, payload.baseline_mask_asset_id)
+    if (
+        t1_asset.study_id != t1_study.id
+        or t1_asset.purpose not in MASK_PURPOSES
+        or t1_asset.status != "validated"
+    ):
+        raise HTTPException(422, "Baseline mask must be a validated mask belonging to baseline study")
+
+    t2_asset = owned(db, user, Asset, payload.followup_mask_asset_id)
+    if (
+        t2_asset.study_id != t2_study.id
+        or t2_asset.purpose not in MASK_PURPOSES
+        or t2_asset.status != "validated"
+    ):
+        raise HTTPException(422, "Follow-up mask must be a validated mask belonging to follow-up study")
+
+    result, evo_map_bytes = compute_temporal_evolution(
+        t1_asset, t2_asset, time_interval_days=payload.time_interval_days
+    )
+
+    clean_name = payload.name.replace(" ", "_")
+    evo_storage_key = (
+        f"{t2_study.project_id}/{t2_study.id}/evolution/{clean_name}_{t2_study.id[:8]}.nii.gz"
+    )
+    storage.put(evo_storage_key, evo_map_bytes)
+
+    evo_asset = Asset(
+        project_id=t2_study.project_id,
+        study_id=t2_study.id,
+        storage_key=evo_storage_key,
+        purpose="evolution_map",
+        sequence="MULTI",
+        size_bytes=result["evolution_map_size_bytes"],
+        sha256=result["evolution_map_sha256"],
+        status="validated",
+        geometry=result["evolution_map_geometry"],
+    )
+    db.add(evo_asset)
+    db.flush()
+
+    analysis = TemporalAnalysis(
+        project_id=t1_study.project_id,
+        subject_id=t1_study.subject_id,
+        baseline_study_id=t1_study.id,
+        followup_study_id=t2_study.id,
+        baseline_mask_asset_id=t1_asset.id,
+        followup_mask_asset_id=t2_asset.id,
+        evolution_map_asset_id=evo_asset.id,
+        name=payload.name,
+        time_interval_days=payload.time_interval_days,
+        metrics=result["metrics"],
+        provenance={
+            "pipeline_version": "temporal-evolution-v1",
+            "baseline_study_code": t1_study.study_code,
+            "followup_study_code": t2_study.study_code,
+            "subject_code": t1_study.subject_code,
+            "disclaimer": "Research Use Only. Volumetric dynamics reflect morphological differences (infarct fate and cerebral edema dynamics); not clinical prognosis.",
+        },
+        status="completed",
+        created_by=user.id,
+    )
+    db.add(analysis)
+    db.flush()
+
+    event(
+        db,
+        user,
+        t1_study,
+        "temporal.evolution_analyzed",
+        {
+            "analysis_id": analysis.id,
+            "role": "baseline",
+            "paired_study_code": t2_study.study_code,
+            "volume_change_ml": result["metrics"]["volume_change_ml"],
+            "trajectory": result["metrics"]["evolution_trajectory"],
+        },
+    )
+    event(
+        db,
+        user,
+        t2_study,
+        "temporal.evolution_analyzed",
+        {
+            "analysis_id": analysis.id,
+            "role": "followup",
+            "paired_study_code": t1_study.study_code,
+            "volume_change_ml": result["metrics"]["volume_change_ml"],
+            "trajectory": result["metrics"]["evolution_trajectory"],
+        },
+    )
+    db.commit()
+    return serialize_temporal_analysis(analysis, user, db)
+
+
+@router.get("/temporal-analyses")
+def list_temporal_analyses(
+    subject_id: str | None = None,
+    study_id: str | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    query = select(TemporalAnalysis).join(
+        Membership,
+        (Membership.project_id == TemporalAnalysis.project_id) & (Membership.user_id == user.id),
+    )
+    if subject_id:
+        query = query.where(TemporalAnalysis.subject_id == subject_id)
+    if study_id:
+        query = query.where(
+            (TemporalAnalysis.baseline_study_id == study_id)
+            | (TemporalAnalysis.followup_study_id == study_id)
+        )
+    rows = db.scalars(query.order_by(TemporalAnalysis.created_at.desc()).limit(100)).all()
+    return [serialize_temporal_analysis(r, user, db) for r in rows]
+
+
+@router.get("/temporal-analyses/{ident}")
+def get_temporal_analysis(
+    ident: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    analysis = owned(db, user, TemporalAnalysis, ident)
+    return serialize_temporal_analysis(analysis, user, db)
+
+
+@router.get("/subjects/{ident}/studies")
+def list_subject_studies(
+    ident: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    studies = db.scalars(
+        select(Study)
+        .join(
+            Membership,
+            (Membership.project_id == Study.project_id) & (Membership.user_id == user.id),
+        )
+        .where(Study.subject_id == ident)
+        .order_by(Study.created_at.asc())
+    ).all()
+    out = []
+    for s in studies:
+        masks = db.scalars(
+            select(Asset).where(
+                Asset.study_id == s.id,
+                Asset.purpose.in_(MASK_PURPOSES),
+                Asset.status == "validated",
+            )
+        ).all()
+        out.append(
+            {
+                "id": s.id,
+                "study_code": s.study_code,
+                "subject_code": s.subject_code,
+                "created_at": utc_time(s.created_at),
+                "is_demo": s.is_demo,
+                "masks": [
+                    {
+                        "id": m.id,
+                        "purpose": m.purpose,
+                        "sequence": m.sequence,
+                        "created_at": utc_time(m.created_at),
+                    }
+                    for m in masks
+                ],
+            }
+        )
+    return out
+

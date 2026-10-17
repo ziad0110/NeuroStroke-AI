@@ -9,6 +9,7 @@ import { useProject } from '@/lib/project-context';
 import { downloadJson, type Dataset, type DatasetDetail } from '@/lib/research-api';
 import { Badge, ErrorState, Loading } from './ui';
 import { StudyPicker } from './study-picker';
+import { TemporalWorkbench } from './temporal-workbench';
 const ComparisonViewer = dynamic(() => import('./comparison-viewer'), { ssr: false });
 type Mask = {
   id: string;
@@ -97,15 +98,40 @@ export function ScienceWorkbench({
   id?: string;
 }) {
   const { projectId, project } = useProject(account);
+  const [subTab, setSubTab] = useState<'comparison' | 'temporal'>('comparison');
   if (id) return <ScienceRecord key={`${kind}:${id}`} id={id} kind={kind} />;
   if (!project) return null;
   return (
-    <Workbench
-      key={`${kind}:${projectId}`}
-      projectId={projectId}
-      writable={['admin', 'researcher', 'ml_engineer'].includes(project.role)}
-      kind={kind}
-    />
+    <div className="flex flex-col gap-4">
+      {kind === 'comparisons' && (
+        <div className="flex items-center gap-2 border-b border-border/40 pb-3">
+          <button
+            type="button"
+            className={`button small ${subTab === 'comparison' ? 'selected-button font-medium' : ''}`}
+            onClick={() => setSubTab('comparison')}
+          >
+            Single-Study Mask Comparison
+          </button>
+          <button
+            type="button"
+            className={`button small ${subTab === 'temporal' ? 'selected-button font-medium' : ''}`}
+            onClick={() => setSubTab('temporal')}
+          >
+            Longitudinal Follow-up & Lesion Evolution (R14)
+          </button>
+        </div>
+      )}
+      {subTab === 'temporal' && kind === 'comparisons' ? (
+        <TemporalWorkbench account={account} />
+      ) : (
+        <Workbench
+          key={`${kind}:${projectId}`}
+          projectId={projectId}
+          writable={['admin', 'researcher', 'ml_engineer'].includes(project.role)}
+          kind={kind}
+        />
+      )}
+    </div>
   );
 }
 function ScienceRecord({ id, kind }: { id: string; kind: 'comparisons' | 'evaluations' }) {

@@ -397,3 +397,44 @@ class TrustMapRun(TenantIdentity, Base):
         UniqueConstraint("project_id", "id", name="uq_trustmap_run_project_id"),
         CheckConstraint("status in ('completed', 'failed')", name="ck_trustmap_status"),
     )
+
+
+class TemporalAnalysis(TenantIdentity, Base):
+    __tablename__ = "temporal_analyses"
+    subject_id: Mapped[str] = mapped_column(String(36))
+    baseline_study_id: Mapped[str] = mapped_column(String(36))
+    followup_study_id: Mapped[str] = mapped_column(String(36))
+    baseline_mask_asset_id: Mapped[str] = mapped_column(String(36))
+    followup_mask_asset_id: Mapped[str] = mapped_column(String(36))
+    evolution_map_asset_id: Mapped[str | None] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(160))
+    time_interval_days: Mapped[float | None] = mapped_column(Float)
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    provenance: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(24), default="completed")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "subject_id", "baseline_study_id"],
+            ["studies.project_id", "studies.subject_id", "studies.id"],
+            name="fk_temporal_baseline_study",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "subject_id", "followup_study_id"],
+            ["studies.project_id", "studies.subject_id", "studies.id"],
+            name="fk_temporal_followup_study",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "baseline_study_id", "baseline_mask_asset_id"],
+            ["storage_assets.project_id", "storage_assets.study_id", "storage_assets.id"],
+            name="fk_temporal_baseline_mask",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "followup_study_id", "followup_mask_asset_id"],
+            ["storage_assets.project_id", "storage_assets.study_id", "storage_assets.id"],
+            name="fk_temporal_followup_mask",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_temporal_analysis_project_id"),
+        CheckConstraint("status in ('completed', 'failed', 'processing')", name="ck_temporal_status"),
+    )
+

@@ -667,3 +667,135 @@ def compute_multi_model_uncertainty(
     }
 
     return mean_prob.astype(np.float32), uncertainty_map.astype(np.float32), breakdown
+
+
+TEMPORAL_VERSION = "temporal-evolution-v1"
+
+
+def compute_temporal_evolution(
+    mask_t1_data: np.ndarray,
+    mask_t2_data: np.ndarray,
+    affine_t1: np.ndarray,
+    affine_t2: np.ndarray,
+    time_interval_days: float | None = None,
+) -> tuple[np.ndarray, dict]:
+    """Compute longitudinal stroke lesion evolution between baseline (T1) and follow-up (T2).
+
+    Parameters:
+    -----------
+    mask_t1_data : np.ndarray
+        Binary or integer mask for baseline study (T1).
+    mask_t2_data : np.ndarray
+        Binary or integer mask for follow-up study (T2).
+    affine_t1 : np.ndarray
+        4x4 affine matrix for baseline.
+    affine_t2 : np.ndarray
+        4x4 affine matrix for follow-up.
+    time_interval_days : float | None
+        Time interval between scans in days.
+
+    Returns:
+    --------
+    evolution_map : np.ndarray (uint8)
+        Multi-label 3D map:
+        0 = Normal brain parenchyma / background
+        1 = Persistent Ischemic Core (present at T1 & T2)
+        2 = Lesion Expansion (new infarct appearing at T2)
+        3 = Lesion Contraction (resolved edema / clearance from T1)
+    metrics : dict
+        Volumetric dynamics, overlap stats, rates, and clinical research interpretation.
+    """
+    if mask_t1_data.shape != mask_t2_data.shape:
+        raise ValueError(
+            f"Spatial shape mismatch: T1 shape {mask_t1_data.shape} != T2 shape {mask_t2_data.shape}. "
+            "Multi-timepoint studies must be co-registered to the same voxel grid."
+        )
+
+    if not np.allclose(affine_t1, affine_t2, atol=1e-3):
+        raise ValueError(
+            "Affine coordinate mismatch: T1 and T2 coordinate frames differ. "
+            "Co-registration is required before longitudinal comparison."
+        )
+
+    voxel_ml = float(abs(np.linalg.det(affine_t1[:3, :3])) / 1000.0)
+
+    m1 = mask_t1_data > 0
+    m2 = mask_t2_data > 0
+
+    v1_voxels = int(np.sum(m1))
+    v2_voxels = int(np.sum(m2))
+
+    v1_ml = round(v1_voxels * voxel_ml, 3)
+    v2_ml = round(v2_voxels * voxel_ml, 3)
+    delta_v_ml = round(v2_ml - v1_ml, 3)
+
+    pct_change = (
+        round(((v2_ml - v1_ml) / v1_ml) * 100.0, 2)
+        if v1_ml > 0
+        else (0.0 if v2_ml == 0 else 100.0)
+    )
+
+    core = m1 & m2
+    core_voxels = int(np.sum(core))
+    core_ml = round(core_voxels * voxel_ml, 3)
+
+    expansion = m2 & (~m1)
+    expansion_voxels = int(np.sum(expansion))
+    expansion_ml = round(expansion_voxels * voxel_ml, 3)
+
+    contraction = m1 & (~m2)
+    contraction_voxels = int(np.sum(contraction))
+    contraction_ml = round(contraction_voxels * voxel_ml, 3)
+
+    intersection = core_voxels
+    union = int(np.sum(m1 | m2))
+    dice = (
+        round(float(2.0 * intersection / (v1_voxels + v2_voxels)), 4)
+        if (v1_voxels + v2_voxels) > 0
+        else 1.0
+    )
+    jaccard = round(float(intersection / union), 4) if union > 0 else 1.0
+
+    days = (
+        float(time_interval_days)
+        if time_interval_days is not None and time_interval_days > 0
+        else None
+    )
+    growth_rate = round(float(delta_v_ml / days), 3) if days is not None else None
+
+    if delta_v_ml > 0.5:
+        trajectory = "expansion"
+    elif delta_v_ml < -0.5:
+        trajectory = "contraction"
+    else:
+        trajectory = "stable"
+
+    evolution_map = np.zeros(mask_t1_data.shape, dtype=np.uint8)
+    evolution_map[core] = 1
+    evolution_map[expansion] = 2
+    evolution_map[contraction] = 3
+
+    metrics = {
+        "pipeline_version": TEMPORAL_VERSION,
+        "baseline_volume_ml": v1_ml,
+        "followup_volume_ml": v2_ml,
+        "volume_change_ml": delta_v_ml,
+        "volume_change_percent": pct_change,
+        "voxel_count_baseline": v1_voxels,
+        "voxel_count_followup": v2_voxels,
+        "persistent_core_volume_ml": core_ml,
+        "expansion_volume_ml": expansion_ml,
+        "contraction_volume_ml": contraction_ml,
+        "voxel_count_core": core_voxels,
+        "voxel_count_expansion": expansion_voxels,
+        "voxel_count_contraction": contraction_voxels,
+        "dice_overlap": dice,
+        "jaccard_overlap": jaccard,
+        "time_interval_days": days,
+        "growth_rate_ml_per_day": growth_rate,
+        "evolution_trajectory": trajectory,
+        "interpretation": "Longitudinal stroke lesion evolution; research use only. Morphological volume changes reflect a combination of ischemic tissue fate, cerebral edema progression/resolution, and registration fidelity.",
+    }
+
+    return evolution_map, metrics
+

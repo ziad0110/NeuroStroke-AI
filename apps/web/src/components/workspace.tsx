@@ -24,6 +24,7 @@ import {
   Play,
   LoaderCircle,
   Check,
+  Clock,
   Info,
   Sliders,
 } from 'lucide-react';
@@ -432,6 +433,14 @@ export default function Workspace({
             <span className="muted small">
               {m.study.is_demo ? t('synthetic') : m.study.subject_code}
             </span>
+            <Link
+              href="/comparisons"
+              className="button small"
+              title="Inspect longitudinal follow-up and stroke lesion evolution (R14)"
+            >
+              <Clock size={13} className="me-1 text-primary" />
+              Longitudinal Evolution (R14)
+            </Link>
           </div>
         </div>
         <div className="row">

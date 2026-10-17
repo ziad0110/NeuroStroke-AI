@@ -25,6 +25,7 @@ def seed_demo():
                 model.model_id = model_definition_for(db, project.id, model.name).id
             db.commit()
             seed_fixture_model(db, project)
+            seed_followup_study(db, project)
             return
         user = User(email="demo@neurostroke.invalid", display_name="Demo Researcher")
         project = Project(code="SYNTHETIC-LAB", name="Synthetic Research Lab", is_demo=True)
@@ -95,6 +96,7 @@ def seed_demo():
         )
         db.commit()
         seed_fixture_model(db, project)
+        seed_followup_study(db, project)
 
 
 def seed_fixture_model(db, project):
@@ -117,3 +119,83 @@ def seed_fixture_model(db, project):
         )
     )
     db.commit()
+
+
+def seed_followup_study(db, project):
+    if db.scalar(
+        select(Study.id).where(Study.project_id == project.id, Study.study_code == "SYN-002")
+    ):
+        return
+    import nibabel as nib
+    from scipy.ndimage import binary_dilation
+
+    followup = Study(
+        project_id=project.id,
+        study_code="SYN-002",
+        subject_code="PHANTOM-001",
+        subject_id=subject_for(db, project.id, "PHANTOM-001").id,
+        is_demo=True,
+        qc_status="passed",
+    )
+    db.add(followup)
+    db.flush()
+
+    fixture_items = synthetic_fixture()
+    for seq, img in fixture_items.items():
+        arr = img.get_fdata().copy()
+        if seq == "MASK":
+            evolved = binary_dilation(arr > 0, iterations=1).astype(arr.dtype)
+            img = nib.Nifti1Image(evolved, img.affine)
+            img.set_sform(img.affine, 1)
+            img.set_qform(img.affine, 1, strip_shears=True)
+            img.header.set_xyzt_units("mm")
+        content = gzip_image(img)
+        _, geometry = validate_nifti(content)
+        asset = Asset(
+            project_id=project.id,
+            study_id=followup.id,
+            storage_key=f"{project.id}/{followup.id}/{seq}.nii.gz",
+            purpose="mask" if seq == "MASK" else "raw_image",
+            sequence=seq,
+            size_bytes=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+            status="validated",
+            geometry=geometry,
+        )
+        storage.put(asset.storage_key, content)
+        db.add(asset)
+        db.flush()
+        if seq == "MASK":
+            db.add(
+                Measurement(
+                    project_id=project.id,
+                    mask_asset_id=asset.id,
+                    pipeline_version=PIPELINE,
+                    source="synthetic_reference",
+                    values=measure_mask(img.get_fdata(), img.affine),
+                )
+            )
+        else:
+            db.add(
+                Series(
+                    project_id=project.id,
+                    study_id=followup.id,
+                    asset_id=asset.id,
+                    sequence_type=seq,
+                )
+            )
+    db.add(
+        TimelineEvent(
+            project_id=project.id,
+            study_id=followup.id,
+            kind="fixture.generated",
+            detail={
+                "generator": "analytic-phantom-followup-v1",
+                "seed": "deterministic",
+                "timepoint": "followup_48h",
+                "paired_study": "SYN-001",
+            },
+        )
+    )
+    db.commit()
+

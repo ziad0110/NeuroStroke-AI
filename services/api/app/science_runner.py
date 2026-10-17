@@ -252,3 +252,63 @@ def compute_trustmap(prob_assets, ref_mask_asset=None, params=None):
         p_bytes = (folder / "probability.nii.gz").read_bytes()
         u_bytes = (folder / "uncertainty.nii.gz").read_bytes()
         return res, p_bytes, u_bytes
+
+
+def compute_temporal_evolution(t1_asset, t2_asset, time_interval_days=None):
+    cfg = settings()
+    private = cfg.storage_root.resolve().parent / "quarantine"
+    private.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="temporal-", dir=private) as folder_name:
+        folder = Path(folder_name).resolve()
+        if not folder.is_relative_to(private.resolve()):
+            raise RuntimeError("Invalid computation directory")
+
+        first_content = storage.get(t1_asset.storage_key)
+        if hashlib.sha256(first_content).hexdigest() != t1_asset.sha256:
+            raise HTTPException(409, "Baseline mask asset checksum mismatch")
+        (folder / "first.nii.gz").write_bytes(first_content)
+
+        second_content = storage.get(t2_asset.storage_key)
+        if hashlib.sha256(second_content).hexdigest() != t2_asset.sha256:
+            raise HTTPException(409, "Follow-up mask asset checksum mismatch")
+        (folder / "second.nii.gz").write_bytes(second_content)
+
+        params = {"time_interval_days": time_interval_days}
+        (folder / "params.json").write_text(json.dumps(params), encoding="utf-8")
+
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "app.science_process",
+                    "temporal_evolution",
+                    str(folder),
+                    str(cfg.validation_memory_mb),
+                    str(cfg.validation_timeout_seconds),
+                ],
+                cwd=folder,
+                env=isolated_environment(cfg),
+                timeout=cfg.validation_timeout_seconds,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(
+                422, "Temporal evolution analysis exceeded the configured time limit"
+            ) from exc
+        if (
+            result.returncode
+            or not (folder / "result.json").is_file()
+            or not (folder / "evolution_map.nii.gz").is_file()
+        ):
+            err_msg = result.stderr.decode("utf-8", errors="ignore").strip()
+            raise HTTPException(
+                422, f"Temporal evolution analysis failed validation or resource limits: {err_msg}"
+            )
+
+        payload = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+        map_bytes = (folder / "evolution_map.nii.gz").read_bytes()
+        return payload, map_bytes
+

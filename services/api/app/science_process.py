@@ -230,13 +230,57 @@ def main():
                 "uncertainty_size_bytes": len(u_bytes),
                 "uncertainty_geometry": u_geom,
             }
+        elif operation == "temporal_evolution":
+            import hashlib
+            import nibabel as nib
+            import numpy as np
+            from .imaging import gzip_image
+            from .scientific import compute_temporal_evolution
+
+            second, other = validate_nifti((folder / "second.nii.gz").read_bytes())
+            params = (
+                json.loads((folder / "params.json").read_text(encoding="utf-8"))
+                if (folder / "params.json").is_file()
+                else {}
+            )
+            time_days = params.get("time_interval_days")
+
+            evo_map, metrics = compute_temporal_evolution(
+                first.get_fdata(),
+                second.get_fdata(),
+                first.affine,
+                second.affine,
+                time_interval_days=time_days,
+            )
+
+            clean_map = nib.Nifti1Image(evo_map.astype(np.uint8), first.affine)
+            clean_map.set_sform(first.affine, 1)
+            clean_map.set_qform(first.affine, 1, strip_shears=True)
+            clean_map.header.set_xyzt_units("mm")
+            map_bytes = gzip_image(clean_map)
+            (folder / "evolution_map.nii.gz").write_bytes(map_bytes)
+            _, map_geom = validate_nifti(map_bytes)
+
+            result = {
+                "metrics": metrics,
+                "evolution_map_sha256": hashlib.sha256(map_bytes).hexdigest(),
+                "evolution_map_size_bytes": len(map_bytes),
+                "evolution_map_geometry": map_geom,
+            }
         else:
             raise ValueError("Unsupported scientific operation")
         (folder / "result.json").write_text(json.dumps(result, allow_nan=False), encoding="utf-8")
         print(json.dumps({"ok": True}))
         return 0
     except Exception:
-        print(json.dumps({"error": "Scientific computation failed validation or exceeded resource limits"}))
+        import traceback
+
+        sys.stderr.write(traceback.format_exc())
+        print(
+            json.dumps(
+                {"error": "Scientific computation failed validation or exceeded resource limits"}
+            )
+        )
         return 1
 
 

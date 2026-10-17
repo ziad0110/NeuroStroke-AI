@@ -415,6 +415,34 @@ const words = {
     'Research Use Only · Calibration metrics and uncertainty fields are computed empirically on validation/test cohorts. They do not constitute clinical diagnostic certainty.',
     'للاستخدام البحثي فقط · تُحسب مقاييس المعايرة ومجالات عدم اليقين تجريبيًا على عينات التحقق والاختبار، ولا تمثل يقينًا تشخيصيًا سريريًا.',
   ],
+  temporalWorkbench: ['Longitudinal Follow-up & Lesion Evolution', 'المتابعة الزمنية وتطور الآفة'],
+  temporalWorkbenchDesc: [
+    'Track stroke lesion progression, volumetric delta, expansion vs contraction across timepoints.',
+    'تتبع مسار تطور السكتة وتغير الحجم والتمدد مقابل الانكماش عبر الزمن.',
+  ],
+  baselineStudy: ['Baseline Study (T₁)', 'فحص الأساس المرجعي (T₁)'],
+  followupStudy: ['Follow-up Study (T₂)', 'فحص المتابعة (T₂)'],
+  volumeDelta: ['Volume Change (ΔV)', 'تغير الحجم (ΔV)'],
+  growthRate: ['Progression Rate', 'معدل التغير الحجمي'],
+  persistentCore: ['Persistent Ischemic Core', 'قلب الآفة الإقفاري المستقر'],
+  lesionExpansion: ['New Lesion Expansion', 'تمدد وتفاقم الآفة الجديد'],
+  lesionContraction: ['Lesion Contraction / Clearance', 'انكماش وتراجع الآفة / زوال الوذمة'],
+  trajectoryExpanding: ['Expanding Infarct', 'تمدد وتفاقم الآفة'],
+  trajectoryContracting: ['Contracting / Resolving', 'تراجع وانكماش'],
+  trajectoryStable: ['Stable Lesion', 'استقرار الآفة'],
+  daysElapsed: ['Time Interval (Days)', 'الفارق الزمني (أيام)'],
+  evolutionMap: ['3D Evolution Map', 'خريطة التطور ثلاثية الأبعاد'],
+  launchTemporalAnalysis: ['Launch Longitudinal Analysis', 'تشغيل التحليل الزمني'],
+  evolutionDisclaimer: [
+    'Research Use Only · Volumetric changes reflect morphological differences (infarct fate and cerebral edema dynamics); not clinical prognosis.',
+    'للاستخدام البحثي فقط · تعكس التغيرات الحجمية فروقاً شكلية (مصير النسيج المحتشي وديناميكية الوذمة الدماغية)؛ وليست مآلاً سريرياً.',
+  ],
+  selectSubject: ['Select Subject / Patient', 'اختر المشارك / المريض'],
+  noMultipleStudies: [
+    'This subject only has one recorded study. At least two longitudinal MRI timepoints are required for temporal evolution.',
+    'لا يتوفر لهذا المشارك سوى فحص واحد. يلزم فحصان رنين مغناطيسي على الأقل عبر الزمن لإجراء المتابعة الزمنية.',
+  ],
+  savedTemporalAnalyses: ['Saved Longitudinal Analyses', 'سجلات المتابعة الزمنية المحفوظة'],
 } as const;
 
 export function useResearchText() {

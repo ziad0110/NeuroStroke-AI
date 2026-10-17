@@ -465,3 +465,80 @@ def test_trustmap_uncertainty_and_calibration(signed):
     assert manifest["trustmap"]["run_id"] == cal_data["id"]
     assert manifest["trustmap"]["uncertainty_url"] is not None
     assert manifest["probability"] is not None
+
+
+def test_temporal_lesion_evolution(signed):
+    # 1. Fetch baseline and followup studies for PHANTOM-001
+    studies = signed.get("/api/v1/study-library", params={"q": "SYN", "limit": 100}).json()["items"]
+    t1_study = next(s for s in studies if s["study_code"] == "SYN-001")
+    t2_study = next(s for s in studies if s["study_code"] == "SYN-002")
+    assert t1_study["subject_code"] == t2_study["subject_code"] == "PHANTOM-001"
+
+    t1_masks = signed.get(f"/api/v1/studies/{t1_study['id']}/masks").json()
+    t2_masks = signed.get(f"/api/v1/studies/{t2_study['id']}/masks").json()
+    assert len(t1_masks) > 0 and len(t2_masks) > 0
+    m1_id = t1_masks[0]["id"]
+    m2_id = t2_masks[0]["id"]
+
+    # 2. Query subject studies
+    subj_res = signed.get(f"/api/v1/subjects/{t1_study['subject_id']}/studies")
+    assert subj_res.status_code == 200
+    subj_studies = subj_res.json()
+    assert len(subj_studies) >= 2
+    codes = [s["study_code"] for s in subj_studies]
+    assert "SYN-001" in codes and "SYN-002" in codes
+
+    # 3. Reject same study pairing
+    err_res = signed.post(
+        "/api/v1/temporal-analyses",
+        json={
+            "baseline_study_id": t1_study["id"],
+            "followup_study_id": t1_study["id"],
+            "baseline_mask_asset_id": m1_id,
+            "followup_mask_asset_id": m1_id,
+        },
+    )
+    assert err_res.status_code == 422
+
+    # 4. Successfully run temporal lesion evolution
+    analysis_res = signed.post(
+        "/api/v1/temporal-analyses",
+        json={
+            "name": "Subacute Lesion Evolution Follow-up (48h)",
+            "baseline_study_id": t1_study["id"],
+            "followup_study_id": t2_study["id"],
+            "baseline_mask_asset_id": m1_id,
+            "followup_mask_asset_id": m2_id,
+            "time_interval_days": 2.0,
+        },
+    )
+    assert analysis_res.status_code == 201, analysis_res.text
+    analysis = analysis_res.json()
+    assert analysis["status"] == "completed"
+    assert analysis["baseline_study_id"] == t1_study["id"]
+    assert analysis["followup_study_id"] == t2_study["id"]
+    assert analysis["evolution_map_asset_id"] is not None
+    assert analysis["evolution_map_url"] is not None
+
+    metrics = analysis["metrics"]
+    assert metrics["baseline_volume_ml"] > 0
+    assert metrics["followup_volume_ml"] > 0
+    assert metrics["persistent_core_volume_ml"] > 0
+    assert metrics["expansion_volume_ml"] >= 0
+    assert metrics["time_interval_days"] == 2.0
+    assert metrics["growth_rate_ml_per_day"] is not None
+    assert metrics["dice_overlap"] is not None
+    assert metrics["evolution_trajectory"] in {"expansion", "contraction", "stable"}
+
+    # 5. List analyses
+    list_res = signed.get(
+        "/api/v1/temporal-analyses", params={"subject_id": t1_study["subject_id"]}
+    )
+    assert list_res.status_code == 200
+    assert any(a["id"] == analysis["id"] for a in list_res.json())
+
+    # 6. Get analysis by ID
+    get_res = signed.get(f"/api/v1/temporal-analyses/{analysis['id']}")
+    assert get_res.status_code == 200
+    assert get_res.json()["id"] == analysis["id"]
+
