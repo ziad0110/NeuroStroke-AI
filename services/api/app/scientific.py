@@ -115,3 +115,124 @@ def shape_profile(data, affine):
         "anatomical_regions": None,
         "registration_available": False,
     }
+
+
+CHALLENGE_VERSION = "mri-challenge-v1"
+SUPPORTED_RECIPES = {
+    "rician_noise",
+    "gaussian_noise",
+    "motion_ghosting",
+    "bias_field",
+    "thick_slice",
+}
+
+
+def simulate_challenge(data: np.ndarray, affine: np.ndarray, recipe: str, parameters: dict, seed: int = 42):
+    """
+    Applies deterministic physical MRI perturbations and measures degradation metrics.
+    Recipes:
+      - 'rician_noise': Magnitude Rician noise sqrt((S + n1)^2 + n2^2)
+      - 'gaussian_noise': Additive Gaussian noise
+      - 'motion_ghosting': Phase-encoding motion ghosting simulation
+      - 'bias_field': Low-frequency multiplicative RF B1 inhomogeneity
+      - 'thick_slice': Slice direction low-pass filter / downsampling simulation
+    """
+    if recipe not in SUPPORTED_RECIPES:
+        raise ValueError(f"Unsupported challenge recipe '{recipe}'. Choose from {sorted(SUPPORTED_RECIPES)}")
+
+    arr = np.asarray(data, dtype=np.float32)
+    if arr.ndim != 3 or not np.isfinite(arr).all():
+        raise ValueError("Input volume must be a finite 3D array")
+
+    s_max = float(np.max(arr))
+    dynamic_scale = s_max if s_max > 0 else 1.0
+    rng = np.random.default_rng(seed)
+
+    if recipe == "gaussian_noise":
+        sigma_pct = float(parameters.get("sigma_percent", 5.0))
+        sigma_pct = max(0.1, min(sigma_pct, 50.0))
+        sigma = (sigma_pct / 100.0) * dynamic_scale
+        noise = rng.normal(0, sigma, size=arr.shape).astype(np.float32)
+        perturbed = np.clip(arr + noise, 0, None)
+
+    elif recipe == "rician_noise":
+        sigma_pct = float(parameters.get("sigma_percent", 5.0))
+        sigma_pct = max(0.1, min(sigma_pct, 50.0))
+        sigma = (sigma_pct / 100.0) * dynamic_scale
+        n1 = rng.normal(0, sigma, size=arr.shape).astype(np.float32)
+        n2 = rng.normal(0, sigma, size=arr.shape).astype(np.float32)
+        perturbed = np.sqrt((arr + n1) ** 2 + n2 ** 2).astype(np.float32)
+
+    elif recipe == "motion_ghosting":
+        intensity = float(parameters.get("ghost_intensity", 0.15))
+        intensity = max(0.01, min(intensity, 0.5))
+        count = int(parameters.get("ghost_count", 2))
+        count = max(1, min(count, 4))
+        axis = int(parameters.get("axis", 1))
+        if axis not in (0, 1, 2):
+            axis = 1
+        perturbed = arr.copy()
+        dim_size = arr.shape[axis]
+        step = max(1, dim_size // (count * 2))
+        for i in range(1, count + 1):
+            shift = i * step
+            shifted = 0.5 * (np.roll(arr, shift, axis=axis) + np.roll(arr, -shift, axis=axis))
+            perturbed += (intensity / count) * shifted
+        perturbed = np.clip(perturbed, 0, None).astype(np.float32)
+
+    elif recipe == "bias_field":
+        severity = float(parameters.get("severity", 0.25))
+        severity = max(0.05, min(severity, 0.8))
+        gx = np.linspace(-1, 1, arr.shape[0], dtype=np.float32)
+        gy = np.linspace(-1, 1, arr.shape[1], dtype=np.float32)
+        gz = np.linspace(-1, 1, arr.shape[2], dtype=np.float32)
+        X, Y, Z = np.meshgrid(gx, gy, gz, indexing="ij")
+        c = rng.uniform(-1, 1, size=4).astype(np.float32)
+        envelope = 1.0 + severity * (c[0] * X + c[1] * Y + c[2] * Z + c[3] * (X**2 + Y**2 - Z**2))
+        envelope = np.clip(envelope, 0.1, 3.0)
+        perturbed = (arr * envelope).astype(np.float32)
+
+    elif recipe == "thick_slice":
+        slice_factor = int(parameters.get("slice_factor", 3))
+        slice_factor = max(2, min(slice_factor, 6))
+        from scipy.ndimage import uniform_filter1d
+
+        perturbed = uniform_filter1d(arr, size=slice_factor, axis=2, mode="reflect").astype(np.float32)
+
+    else:
+        raise ValueError(f"Unknown recipe: {recipe}")
+
+    diff = perturbed - arr
+    mae = float(np.mean(np.abs(diff)))
+    mse = float(np.mean(diff**2))
+    psnr = float(20 * np.log10(s_max / np.sqrt(mse))) if mse > 1e-10 and s_max > 0 else 99.0
+    sig_power = float(np.mean(arr**2))
+    snr_db = float(10 * np.log10(sig_power / mse)) if mse > 1e-10 and sig_power > 0 else 99.0
+    v1 = (arr - np.mean(arr)).ravel()
+    v2 = (perturbed - np.mean(perturbed)).ravel()
+    denom = float(np.sqrt(np.sum(v1**2) * np.sum(v2**2)))
+    corr = float(np.sum(v1 * v2) / denom) if denom > 1e-10 else 1.0
+
+    metrics = {
+        "pipeline_version": CHALLENGE_VERSION,
+        "recipe": recipe,
+        "seed": seed,
+        "parameters": parameters,
+        "mae": round(mae, 4),
+        "mse": round(mse, 4),
+        "psnr_db": round(psnr, 2),
+        "snr_db": round(snr_db, 2),
+        "correlation": round(corr, 4),
+        "original_stats": {
+            "mean": round(float(np.mean(arr)), 2),
+            "min": round(float(np.min(arr)), 2),
+            "max": round(float(np.max(arr)), 2),
+        },
+        "variant_stats": {
+            "mean": round(float(np.mean(perturbed)), 2),
+            "min": round(float(np.min(perturbed)), 2),
+            "max": round(float(np.max(perturbed)), 2),
+        },
+    }
+    return perturbed, metrics
+

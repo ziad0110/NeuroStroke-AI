@@ -123,3 +123,82 @@ def test_evaluation_requires_review_snapshot_and_matching_inputs(signed):
     profile = signed.get(f"/api/v1/assets/{version['mask_asset_id']}/shape-profile")
     assert profile.status_code == 200
     assert profile.json()["component_count"] == 1
+
+
+def test_challenge_runs_and_degradation_metrics(signed):
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
+    # Test Rician noise challenge
+    rician = signed.post(
+        "/api/v1/challenges",
+        json={
+            "study_id": study["id"],
+            "sequence": "DWI",
+            "recipe": "rician_noise",
+            "parameters": {"sigma_percent": 10.0},
+            "seed": 101,
+        },
+    )
+    assert rician.status_code == 201, rician.text
+    data = rician.json()
+    assert data["sequence"] == "DWI"
+    assert data["parameters"]["recipe"] == "rician_noise"
+    assert data["parameters"]["psnr_db"] > 0
+    assert data["parameters"]["mae"] > 0
+    assert data["parameters"]["correlation"] < 1.0
+    assert data["input_sha256"] != data["variant_sha256"]
+    assert "access=" in data["variant_url"]
+
+    # Test motion ghosting challenge
+    motion = signed.post(
+        "/api/v1/challenges",
+        json={
+            "study_id": study["id"],
+            "sequence": "DWI",
+            "recipe": "motion_ghosting",
+            "parameters": {"ghost_intensity": 0.2, "ghost_count": 2},
+            "seed": 42,
+        },
+    )
+    assert motion.status_code == 201, motion.text
+    assert motion.json()["parameters"]["recipe"] == "motion_ghosting"
+
+    # Test bias field challenge
+    bias = signed.post(
+        "/api/v1/challenges",
+        json={
+            "study_id": study["id"],
+            "sequence": "FLAIR",
+            "recipe": "bias_field",
+            "parameters": {"severity": 0.3},
+            "seed": 7,
+        },
+    )
+    assert bias.status_code == 201, bias.text
+
+    # Test listing challenges for study
+    study_challenges = signed.get(f"/api/v1/studies/{study['id']}/challenges")
+    assert study_challenges.status_code == 200
+    assert len(study_challenges.json()) >= 3
+
+    # Test challenge detail
+    detail = signed.get(f"/api/v1/challenges/{data['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["id"] == data["id"]
+    assert detail.json()["parameters"]["recipe"] == "rician_noise"
+
+    # Test invalid recipe rejection
+    invalid = signed.post(
+        "/api/v1/challenges",
+        json={
+            "study_id": study["id"],
+            "sequence": "DWI",
+            "recipe": "non_existent_recipe",
+            "parameters": {},
+        },
+    )
+    assert invalid.status_code == 422
+

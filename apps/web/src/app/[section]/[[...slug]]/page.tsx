@@ -23,6 +23,7 @@ import { AnnotationEditor } from '@/components/annotation-editor';
 import { ProjectAdmin } from '@/components/project-admin';
 import { AccountSecurity } from '@/components/account-security';
 import { ScienceWorkbench } from '@/components/science-workbench';
+import { ChallengeLab } from '@/components/challenge-lab';
 export default function ModulePage({
   params,
 }: {
@@ -71,6 +72,8 @@ export default function ModulePage({
         <ScienceWorkbench account={me.data!} kind="comparisons" id={slug?.[0]} />
       ) : section === 'lab' && slug?.[0] === 'evaluations' ? (
         <ScienceWorkbench account={me.data!} kind="evaluations" id={slug?.[1]} />
+      ) : section === 'lab' ? (
+        <ChallengeLab account={me.data!} id={slug?.[0]} />
       ) : section === 'admin' ? (
         <ProjectAdmin account={me.data!} />
       ) : section === 'settings' ? (

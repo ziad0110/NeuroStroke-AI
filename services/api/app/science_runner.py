@@ -49,3 +49,47 @@ def compute(operation, *assets):
         if result.returncode or not (folder / "result.json").is_file():
             raise HTTPException(422, "Scientific computation failed validation or resource limits")
         return json.loads((folder / "result.json").read_text(encoding="utf-8"))
+
+
+def compute_challenge(asset, recipe, parameters=None, seed=42):
+    cfg = settings()
+    private = cfg.storage_root.resolve().parent / "quarantine"
+    private.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="challenge-", dir=private) as folder_name:
+        folder = Path(folder_name).resolve()
+        if not folder.is_relative_to(private.resolve()):
+            raise RuntimeError("Invalid computation directory")
+        content = storage.get(asset.storage_key)
+        if hashlib.sha256(content).hexdigest() != asset.sha256:
+            raise HTTPException(409, "Asset checksum mismatch; challenge was not accepted")
+        (folder / "first.nii.gz").write_bytes(content)
+        (folder / "params.json").write_text(
+            json.dumps({"recipe": recipe, "parameters": parameters or {}, "seed": int(seed)}),
+            encoding="utf-8",
+        )
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "app.science_process",
+                    "challenge",
+                    str(folder),
+                    str(cfg.validation_memory_mb),
+                    str(cfg.validation_timeout_seconds),
+                ],
+                cwd=folder,
+                env=isolated_environment(cfg),
+                timeout=cfg.validation_timeout_seconds,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(422, "Challenge computation exceeded the configured time limit") from exc
+        if result.returncode or not (folder / "result.json").is_file() or not (folder / "variant.nii.gz").is_file():
+            raise HTTPException(422, "Challenge computation failed validation or resource limits")
+        res = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+        variant_bytes = (folder / "variant.nii.gz").read_bytes()
+        return res, variant_bytes
+

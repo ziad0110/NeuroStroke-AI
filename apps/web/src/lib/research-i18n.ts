@@ -243,6 +243,45 @@ const words = {
     'رفع ملف أوزان مطابق (اختياري للخدمة المدارة)',
   ],
   requiredSequences: ['Required sequence order', 'ترتيب التسلسلات المطلوبة'],
+  modelChallengeLab: ['Model Challenge Lab', 'مختبر تحدي النماذج'],
+  challengeDesc: [
+    'Deterministic physical MRI perturbations, degradation metrics and variant runs',
+    'محاكاة فيزيائية حتمية لتشوهات الرنين المغناطيسي، قياسات تدهور الإشارة، وسجلات المتانة',
+  ],
+  challengeRecipe: ['Challenge perturbation recipe', 'وصفة التشوه الفيزيائي'],
+  ricianNoise: [
+    'Rician magnitude noise (MRI magnitude domain)',
+    'ضوضاء رايسيان الميدانية (مطال الرنين المغناطيسي)',
+  ],
+  gaussianNoise: ['Additive Gaussian noise', 'ضوضاء غاوسية مضافة'],
+  motionGhosting: [
+    'Motion & phase-encoding ghosting',
+    'محاكاة حركة واهتزاز المريض وازدواجية الأطوار',
+  ],
+  biasField: [
+    'RF B1 field inhomogeneity (Bias field)',
+    'تشوه تباين مجال التردد اللاسلكي (Bias Field)',
+  ],
+  thickSlice: ['Thick slice / Z-axis downsampling', 'انخفاض استبانة المقاطع السميكة'],
+  severity: ['Severity / noise level', 'مستوى الشدة أو الضوضاء'],
+  seed: ['Random seed (deterministic)', 'معامل العشوائية الحتمي (Seed)'],
+  generateChallenge: ['Generate challenge variant', 'إنشاء عينة التحدي وحفظها'],
+  challengeVariant: ['Challenge variant', 'عينة التحدي المشتقة'],
+  originalSequence: ['Original sequence', 'التسلسل الأصلي'],
+  psnr: ['Peak SNR (PSNR dB)', 'نسبة ذروة الإشارة إلى الضوضاء (PSNR dB)'],
+  snrDrop: ['Signal-to-Noise Ratio (dB)', 'نسبة الإشارة إلى الضوضاء (SNR dB)'],
+  mae: ['Mean Absolute Error (MAE)', 'متوسط الخطأ المطلق (MAE)'],
+  correlation: ['Pearson correlation (r)', 'معامل الارتباط الخطي (r)'],
+  challengeHistory: ['Saved challenge runs', 'سجل تحديات المتانة المحفوظة'],
+  challengeVariantNotice: [
+    'Challenge variant asset · Generated for robustness testing',
+    'عينة مشتقة لاختبار التحدي والمتانة · غير مخصصة للتشخيص السريري',
+  ],
+  recipeParameters: ['Recipe parameters', 'معايير الوصفة'],
+  degradationMetrics: ['Image degradation metrics', 'مقاييس تدهور جودة الصورة'],
+  exportChallenge: ['Export challenge record (JSON)', 'تصدير سجل التحدي (JSON)'],
+  selectSequence: ['Select MRI sequence', 'اختر تسلسل الرنين المغناطيسي'],
+  studyRequired: ['Choose a study first', 'اختر دراسة أولاً'],
 } as const;
 
 export function useResearchText() {

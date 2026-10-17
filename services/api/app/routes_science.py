@@ -6,11 +6,12 @@ from sqlalchemy.orm import Session
 
 from .contracts import StrictModel, same_grid
 from .db import get_db
-from .models import Asset, Membership, Prediction, Study
-from .research_core import event, owned, utc_time
-from .research_models import AnnotationVersion, Comparison, DatasetSnapshot, Evaluation
-from .science_runner import compute
+from .models import Asset, Membership, Prediction, Series, Study
+from .research_core import asset_link, event, owned, utc_time
+from .research_models import AnnotationVersion, Challenge, Comparison, DatasetSnapshot, Evaluation
+from .science_runner import compute, compute_challenge
 from .security import current_user
+from .storage import storage
 
 router = APIRouter(prefix="/api/v1", tags=["Geometric research analysis"])
 MASK_PURPOSES = {"mask", "annotation_mask", "prediction_mask"}
@@ -250,3 +251,138 @@ def evaluations(
 @router.get("/evaluations/{ident}")
 def evaluation_detail(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
     return serialize_evaluation(owned(db, user, Evaluation, ident))
+
+
+class ChallengeInput(StrictModel):
+    study_id: str
+    sequence: Literal["DWI", "ADC", "FLAIR"]
+    recipe: Literal["rician_noise", "gaussian_noise", "motion_ghosting", "bias_field", "thick_slice"]
+    parameters: dict = {}
+    seed: int = 42
+
+
+def serialize_challenge(row, db, user):
+    input_asset = db.get(Asset, row.input_asset_id)
+    variant_asset = db.get(Asset, row.variant_asset_id)
+    return {
+        "id": row.id,
+        "project_id": row.project_id,
+        "study_id": row.study_id,
+        "sequence": row.sequence,
+        "input_asset_id": row.input_asset_id,
+        "variant_asset_id": row.variant_asset_id,
+        "parameters": row.parameters,
+        "created_by": row.created_by,
+        "created_at": utc_time(row.created_at),
+        "input_url": asset_link(input_asset, user) if input_asset else None,
+        "variant_url": asset_link(variant_asset, user) if variant_asset else None,
+        "input_sha256": input_asset.sha256 if input_asset else None,
+        "variant_sha256": variant_asset.sha256 if variant_asset else None,
+    }
+
+
+@router.post("/challenges", status_code=201)
+def create_challenge(payload: ChallengeInput, db: Session = Depends(get_db), user=Depends(current_user)):
+    study = owned(db, user, Study, payload.study_id, "evaluation.run")
+    series = db.scalar(
+        select(Series).where(Series.study_id == study.id, Series.sequence_type == payload.sequence)
+    )
+    if not series:
+        raise HTTPException(422, f"Sequence {payload.sequence} is not available in this study")
+    input_asset = owned(db, user, Asset, series.asset_id)
+    if input_asset.status != "validated":
+        raise HTTPException(422, "Input sequence asset must be validated")
+
+    result, variant_bytes = compute_challenge(
+        input_asset, payload.recipe, payload.parameters, payload.seed
+    )
+    variant_key = (
+        f"projects/{study.project_id}/studies/{study.id}/challenges/{payload.sequence.lower()}-"
+        f"{result['variant_sha256'][:16]}.nii.gz"
+    )
+    variant_asset = db.scalar(select(Asset).where(Asset.storage_key == variant_key))
+    if not variant_asset:
+        storage.put(variant_key, variant_bytes)
+        variant_asset = Asset(
+            project_id=study.project_id,
+            study_id=study.id,
+            storage_key=variant_key,
+            purpose="challenge_variant",
+            sequence=payload.sequence,
+            size_bytes=len(variant_bytes),
+            sha256=result["variant_sha256"],
+            status="validated",
+            geometry=result["geometry"],
+        )
+        db.add(variant_asset)
+        db.flush()
+
+    row = Challenge(
+        project_id=study.project_id,
+        study_id=study.id,
+        sequence=payload.sequence,
+        input_asset_id=input_asset.id,
+        variant_asset_id=variant_asset.id,
+        parameters=result,
+        created_by=user.id,
+    )
+    db.add(row)
+    db.flush()
+    event(
+        db,
+        user,
+        study,
+        "challenge.created",
+        {
+            "challenge_id": row.id,
+            "recipe": payload.recipe,
+            "sequence": payload.sequence,
+            "psnr_db": result.get("psnr_db"),
+            "seed": payload.seed,
+        },
+    )
+    db.commit()
+    return serialize_challenge(row, db, user)
+
+
+@router.get("/challenges")
+def challenges(
+    project_id: str,
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    from .security import membership
+
+    membership(db, user, project_id)
+    return [
+        serialize_challenge(row, db, user)
+        for row in db.scalars(
+            select(Challenge)
+            .where(Challenge.project_id == project_id)
+            .order_by(Challenge.created_at.desc())
+            .offset(offset)
+            .limit(50)
+        ).all()
+    ]
+
+
+@router.get("/studies/{ident}/challenges")
+def study_challenges(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
+    study = owned(db, user, Study, ident)
+    return [
+        serialize_challenge(row, db, user)
+        for row in db.scalars(
+            select(Challenge)
+            .where(Challenge.study_id == study.id)
+            .order_by(Challenge.created_at.desc())
+            .limit(50)
+        ).all()
+    ]
+
+
+@router.get("/challenges/{ident}")
+def challenge_detail(ident: str, db: Session = Depends(get_db), user=Depends(current_user)):
+    row = owned(db, user, Challenge, ident)
+    return serialize_challenge(row, db, user)
+
