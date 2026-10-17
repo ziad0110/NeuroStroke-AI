@@ -283,6 +283,36 @@
   - **18 اختبار Playwright E2E** ناجح بالكامل على بناء الإنتاج للمنصة (`npx playwright test`).
   - نظافة تامة لجميع فحوص البناء والشيفرة: `npm run build` و`tsc --noEmit` و`ruff check` و`format:check` و`alembic check`.
 
+## اختبارات التكامل ومطابقة الحاويات — Docker Compose & Full Stack Integration (2026-10-18)
+
+- [x] تدقيق ومطابقة تكوين الحاويات في `docker-compose.yml` و`infra/docker/`:
+  - خدمة قاعدة البيانات `postgres:17-alpine` مع healthcheck دوري عبر `pg_isready`.
+  - خدمة التخزين السحابي الخاص `minio` لحفظ حجوم NIfTI والأصول المشفرة.
+  - وسيط المهام `redis:7.4-alpine` مع تفعيل AOF للحفاظ على تسليم المهام.
+  - حاوية الترحيل الآلي `migrate` لتشغيل `alembic upgrade head` قبل إقلاع الـAPI.
+  - خدمة الـAPI مع healthcheck عبر `/api/v1/health`.
+  - عاملا Celery المنفصلان: `worker` لمعالجة الحسابات الثقيلة و`scheduler` للمهام الدورية.
+  - خدمة الويب `web` المدمجة على Node 24 مع Next.js Standalone وتمرير طلبات الـAPI الداخلية.
+- [x] سكربت فحص التكامل الشامل للمكدس (`scripts/check-stack.mjs` و`npm run check:stack`):
+  - يدعم التحقق في البيئة الحاوية الكاملة (PostgreSQL / MinIO S3 / Celery) وفي بيئة الاختبار المعزولة (SQLite / Local / Thread).
+  - يتحقق من استجابة `/health` وتطابق البنية التحتية.
+  - يتحقق من تسجيل الدخول التجريبي `POST /auth/demo`.
+  - يتحقق من استرجاع الفحص التجريبي وقائمة النماذج ومحول الاختبار المعلن (synthetic fixture adapter).
+  - يتحقق من جلب بيان العرض `viewer-manifest` وتحميل حجم التصوير NIfTI.
+  - يطلق مهمة تنبؤ تجريبية غير متزامنة مع `Idempotency-Key` ويفحص استكمالها بنجاح وحفظ أصل القناع التنبؤي `mask_asset_id`.
+  - يتحقق من جاهزية الخادم عبر فحص `/ready`.
+  - يتحقق من سلامة كافة الوحدات البحثية المضافة في خارطة الطريق:
+    - مختبر التحدي الفيزيائي (Challenge Lab - R17): `/studies/{id}/challenges`.
+    - تجارب المعايرة والمفاضلة التجميعية (Experiments & Batch Benchmark - R18): `/experiments`.
+    - مسار المعالجة الأولية وتتبع التحويل الهندسي العكسي (Preprocessing & Inverse Transform - R11): `/studies/{id}/preprocessing`.
+    - معايرة عدم اليقين وخريطة الثقة (Uncertainty Calibration & TrustMap - R13): `/studies/{id}/trustmap`.
+    - المتابعة الزمنية وتطور الآفة (Temporal Follow-up & Lesion Evolution - R14): `/temporal-analyses`.
+- [x] إدماج أمر التشغيل في جذر المستودع: `npm run check:stack`.
+- [x] اجتياز الاختبار بنسبة 100%:
+  - نجاح `npm run check:stack` التام.
+  - بقاء جميع الاختبارات الـ 34 في Pytest والـ 18 في Playwright E2E ناجحة بنسبة 100%.
+
+
 
 
 

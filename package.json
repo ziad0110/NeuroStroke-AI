@@ -8,6 +8,7 @@
     "lint": "npm run lint --workspace apps/web",
     "typecheck": "npm run typecheck --workspace apps/web",
     "test:e2e": "npm run test:e2e --workspace apps/web",
+    "check:stack": "node scripts/check-stack.mjs",
     "format:check": "prettier --check apps/web/src"
   },
   "devDependencies": { "prettier": "3.6.2" }

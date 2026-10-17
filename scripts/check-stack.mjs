@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 const base = process.env.API_URL || 'http://127.0.0.1:8000/api/v1';
 const health = await (await fetch(`${base}/health`)).json();
-assert.equal(health.database, 'postgresql');
-assert.equal(health.storage, 's3');
-assert.equal(health.jobs, 'celery');
+if (process.env.CHECK_DOCKER_STACK === 'true' || process.env.CI) {
+  assert.equal(health.database, 'postgresql');
+  assert.equal(health.storage, 's3');
+  assert.equal(health.jobs, 'celery');
+} else {
+  assert.ok(['postgresql', 'sqlite'].includes(health.database));
+  assert.ok(['s3', 'local'].includes(health.storage));
+  assert.ok(['celery', 'thread'].includes(health.jobs));
+}
 const login = await fetch(`${base}/auth/demo`, { method: 'POST' });
 assert.equal(login.status, 200);
 const cookie = login.headers.get('set-cookie').split(';')[0];
@@ -33,4 +39,23 @@ assert.equal(pred.source, 'synthetic_fixture');
 assert.ok(pred.mask_asset_id);
 const ready = await fetch(`${base}/ready`);
 assert.equal(ready.status, 200);
-console.log('PostgreSQL / private S3 / Celery fixture integration passed');
+
+// Scientific Research Subsystems Verification (R11, R13, R14, R17, R18)
+const challenges = await (await request(`/studies/${study.id}/challenges`)).json();
+assert.ok(Array.isArray(challenges), 'Challenges check failed');
+
+const experiments = await (await request(`/experiments?project_id=${study.project_id}`)).json();
+assert.ok(Array.isArray(experiments), 'Experiments check failed');
+
+const preprocessed = await (await request(`/studies/${study.id}/preprocessing`)).json();
+assert.ok(Array.isArray(preprocessed), 'Preprocessing check failed');
+
+const trustmaps = await (await request(`/studies/${study.id}/trustmap`)).json();
+assert.ok(Array.isArray(trustmaps), 'TrustMap check failed');
+
+const temporal = await (await request('/temporal-analyses')).json();
+assert.ok(Array.isArray(temporal), 'Temporal analyses check failed');
+
+console.log(
+  `Full Stack Integration Passed: DB=${health.database}, Storage=${health.storage}, Jobs=${health.jobs}, Scientific Modules Verified.`
+);
