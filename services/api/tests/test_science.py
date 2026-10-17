@@ -389,3 +389,79 @@ def test_preprocessing_pipeline_and_inverse_transform(signed):
     assert mapped_data["native_mask_asset_id"] is not None
     assert mapped_data["native_voxel_count"] > 0
     assert mapped_data["inverse_verified"] is True
+
+
+def test_trustmap_uncertainty_and_calibration(signed):
+    # 1. Fetch study
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
+
+    # 2. Run ensemble / MC perturbation uncertainty TrustMap
+    trust_res = signed.post(
+        f"/api/v1/studies/{study['id']}/trustmap",
+        json={
+            "name": "Monte Carlo Lesion Uncertainty & TrustMap",
+            "method": "mc_dropout",
+            "variance_threshold": 0.04,
+            "entropy_threshold": 0.5,
+            "num_bins": 10,
+        },
+    )
+    assert trust_res.status_code == 201, trust_res.text
+    trust_data = trust_res.json()
+    assert trust_data["study_id"] == study["id"]
+    assert trust_data["status"] == "completed"
+    assert trust_data["probability_asset_id"] is not None
+    assert trust_data["uncertainty_asset_id"] is not None
+    assert trust_data["probability_url"] is not None
+    assert trust_data["uncertainty_url"] is not None
+
+    breakdown = trust_data["compartment_breakdown"]
+    assert breakdown["core_volume_ml"] > 0
+    assert breakdown["penumbra_boundary_volume_ml"] > 0
+    assert breakdown["total_lesion_volume_ml"] >= breakdown["core_volume_ml"]
+    assert breakdown["voxel_count_core"] > 0
+
+    # 3. Run temperature scaling & calibration against reference mask
+    masks = signed.get(f"/api/v1/studies/{study['id']}/masks").json()
+    ref_mask_id = masks[0]["id"] if masks else None
+
+    cal_res = signed.post(
+        f"/api/v1/studies/{study['id']}/trustmap",
+        json={
+            "name": "Calibrated Post-hoc Scaling",
+            "method": "temperature_scaling",
+            "reference_mask_asset_id": ref_mask_id,
+            "num_bins": 10,
+            "optimize_temperature": True,
+        },
+    )
+    assert cal_res.status_code == 201, cal_res.text
+    cal_data = cal_res.json()
+    assert cal_data["temperature"] > 0
+    metrics = cal_data["calibration_metrics"]
+    assert metrics["ece"] is not None
+    assert metrics["brier_score"] is not None
+    assert len(metrics["reliability_diagram"]) == 10
+
+    # 4. List study trustmap runs
+    list_res = signed.get(f"/api/v1/studies/{study['id']}/trustmap")
+    assert list_res.status_code == 200
+    assert len(list_res.json()) >= 2
+
+    # 5. Get detail by ID
+    get_res = signed.get(f"/api/v1/trustmap/{cal_data['id']}")
+    assert get_res.status_code == 200
+    assert get_res.json()["id"] == cal_data["id"]
+
+    # 6. Verify viewer manifest reflects active TrustMap and uncertainty
+    manifest_res = signed.get(f"/api/v1/studies/{study['id']}/viewer-manifest")
+    assert manifest_res.status_code == 200
+    manifest = manifest_res.json()
+    assert manifest["trustmap"]["available"] is True
+    assert manifest["trustmap"]["run_id"] == cal_data["id"]
+    assert manifest["trustmap"]["uncertainty_url"] is not None
+    assert manifest["probability"] is not None

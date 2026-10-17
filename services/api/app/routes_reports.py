@@ -73,7 +73,9 @@ def create_report(payload: ReportInput, db: Session = Depends(get_db), user=Depe
         "measurement": current["measurement"],
         "annotation_version": current["annotation_version"],
         "selected_prediction": current["prediction"],
-        "trustmap": current["trustmap"],
+        "trustmap": {k: v for k, v in current["trustmap"].items() if k != "uncertainty_url"}
+        if current.get("trustmap")
+        else None,
         "evaluations": evaluations,
         "warnings": current["warnings"],
     }

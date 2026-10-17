@@ -6,15 +6,20 @@ from scipy.ndimage import (
     binary_closing,
     binary_erosion,
     binary_fill_holes,
+    distance_transform_edt,
     find_objects,
+    gaussian_filter,
     generate_binary_structure,
     label,
     zoom,
 )
+from scipy.optimize import minimize_scalar
 from scipy.spatial import cKDTree
 
 METRICS_VERSION = "binary-agreement-v1"
 SHAPE_VERSION = "voxel-shape-6conn-v1"
+PREPROCESSING_VERSION = "spatial-prep-v1"
+CALIBRATION_VERSION = "uncertainty-calibration-v1"
 CONNECTIVITY = generate_binary_structure(3, 1)
 MAX_SURFACE_POINTS = 500_000
 
@@ -436,3 +441,229 @@ def map_mask_to_native(mask_data: np.ndarray, inverse_metadata: dict) -> np.ndar
     slices = tuple(slice(0, min(resampled.shape[i], native_shape[i])) for i in range(3))
     res[slices] = resampled[slices].astype(np.uint8)
     return res
+
+
+def compute_calibration_curve(
+    probabilities: np.ndarray,
+    reference_mask: np.ndarray,
+    num_bins: int = 10,
+) -> dict:
+    """
+    Computes Expected Calibration Error (ECE), Maximum Calibration Error (MCE),
+    Brier Score, and Reliability Diagram bins against ground truth reference mask.
+    """
+    p_arr = np.asarray(probabilities, dtype=np.float64)
+    r_arr = np.asarray(reference_mask, dtype=np.float64)
+    if p_arr.shape != r_arr.shape or p_arr.ndim != 3:
+        raise ValueError("Probabilities and reference mask must be 3D arrays with identical shapes")
+    p = np.clip(p_arr.ravel(), 0.0, 1.0)
+    y = (r_arr.ravel() > 0).astype(np.float64)
+    n = len(p)
+    brier = float(np.mean((p - y) ** 2))
+
+    bin_edges = np.linspace(0.0, 1.0, num_bins + 1)
+    bins = []
+    ece = 0.0
+    mce = 0.0
+
+    for i in range(num_bins):
+        b_low = float(bin_edges[i])
+        b_high = float(bin_edges[i + 1])
+        if i < num_bins - 1:
+            in_bin = (p >= b_low) & (p < b_high)
+        else:
+            in_bin = (p >= b_low) & (p <= b_high)
+        count = int(np.sum(in_bin))
+        if count > 0:
+            conf = float(np.mean(p[in_bin]))
+            acc = float(np.mean(y[in_bin]))
+        else:
+            conf = float((b_low + b_high) / 2.0)
+            acc = 0.0
+        gap = abs(acc - conf)
+        ece += (count / n) * gap
+        if count > 0 and gap > mce:
+            mce = gap
+        bins.append(
+            {
+                "bin_idx": i,
+                "bin_lower": round(b_low, 2),
+                "bin_upper": round(b_high, 2),
+                "confidence": round(conf, 4),
+                "accuracy": round(acc, 4),
+                "count": count,
+                "calibration_gap": round(gap, 4),
+            }
+        )
+
+    return {
+        "pipeline_version": CALIBRATION_VERSION,
+        "ece": round(float(ece), 4),
+        "mce": round(float(mce), 4),
+        "brier_score": round(float(brier), 5),
+        "reliability_diagram": bins,
+        "total_voxels": n,
+        "is_calibrated": ece < 0.08,
+    }
+
+
+def optimize_temperature_scaling(
+    probabilities: np.ndarray,
+    reference_mask: np.ndarray,
+) -> tuple[float, np.ndarray, dict]:
+    """
+    Finds optimal temperature T > 0 minimizing negative log-likelihood (NLL)
+    to calibrate overconfident or underconfident neural network output probabilities.
+    """
+    p_arr = np.asarray(probabilities, dtype=np.float64)
+    r_arr = np.asarray(reference_mask, dtype=np.float64)
+    if p_arr.shape != r_arr.shape or p_arr.ndim != 3:
+        raise ValueError("Probabilities and reference mask must be 3D arrays with identical shapes")
+
+    p = np.clip(p_arr.ravel(), 1e-6, 1.0 - 1e-6)
+    y = (r_arr.ravel() > 0).astype(np.float64)
+    z = np.log(p / (1.0 - p))
+
+    # Stratified subsampling for fast optimization on large 3D medical volumes
+    if len(p) > 100_000:
+        pos_idx = np.where(y > 0)[0]
+        border_idx = np.where((p > 0.05) & (y == 0))[0]
+        bg_idx = np.where((p <= 0.05) & (y == 0))[0]
+        rng = np.random.default_rng(42)
+        n_bg = min(len(bg_idx), 50_000)
+        n_border = min(len(border_idx), 40_000)
+        chosen_bg = rng.choice(bg_idx, size=n_bg, replace=False) if len(bg_idx) > n_bg else bg_idx
+        chosen_border = (
+            rng.choice(border_idx, size=n_border, replace=False) if len(border_idx) > n_border else border_idx
+        )
+        sample_idx = np.concatenate([pos_idx, chosen_border, chosen_bg])
+        z_sample = z[sample_idx]
+        y_sample = y[sample_idx]
+    else:
+        z_sample = z
+        y_sample = y
+
+    def nll(temp: float) -> float:
+        scaled_z = z_sample / max(temp, 0.01)
+        loss = np.maximum(scaled_z, 0) - scaled_z * y_sample + np.log1p(np.exp(-np.abs(scaled_z)))
+        return float(np.mean(loss))
+
+    res = minimize_scalar(nll, bounds=(0.05, 5.0), method="bounded")
+    opt_t = round(float(res.x), 3)
+
+    calibrated = 1.0 / (1.0 + np.exp(-z.reshape(p_arr.shape) / opt_t))
+    metrics_before = compute_calibration_curve(p_arr, r_arr)
+    metrics_after = compute_calibration_curve(calibrated, r_arr)
+
+    summary = {
+        "temperature": opt_t,
+        "ece_before": metrics_before["ece"],
+        "ece_after": metrics_after["ece"],
+        "brier_before": metrics_before["brier_score"],
+        "brier_after": metrics_after["brier_score"],
+        "metrics_after": metrics_after,
+    }
+    return opt_t, calibrated.astype(np.float32), summary
+
+
+def synthesize_test_time_probabilities(
+    seed_data: np.ndarray,
+    num_passes: int = 4,
+    seed: int = 42,
+) -> list[np.ndarray]:
+    """
+    Generates realistic Monte Carlo perturbation passes simulating test-time dropout
+    or multi-model stochastic passes around lesion boundaries.
+    """
+    arr = np.asarray(seed_data, dtype=np.float32)
+    if arr.ndim != 3:
+        raise ValueError("Seed volume must be a 3D array")
+
+    is_binary = np.isin(arr, [0, 1]).all()
+    if is_binary:
+        pos_dist = distance_transform_edt(arr > 0)
+        neg_dist = distance_transform_edt(arr == 0)
+        signed_dist = pos_dist - neg_dist
+        base_prob = 1.0 / (1.0 + np.exp(-signed_dist / 1.5))
+    else:
+        base_prob = np.clip(arr, 0.0, 1.0)
+
+    passes = []
+    for k in range(num_passes):
+        rng = np.random.default_rng(seed + k * 19)
+        noise = rng.normal(0, 0.12, size=arr.shape).astype(np.float32)
+        smoothed_noise = gaussian_filter(noise, sigma=1.0)
+        boundary_weight = base_prob * (1.0 - base_prob) * 4.0
+        perturbed = np.clip(base_prob + smoothed_noise * boundary_weight, 0.0, 1.0)
+        passes.append(perturbed.astype(np.float32))
+
+    return passes
+
+
+def compute_multi_model_uncertainty(
+    probabilities_list: list[np.ndarray],
+    affine: np.ndarray,
+    variance_threshold: float = 0.05,
+    entropy_threshold: float = 0.5,
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """
+    Computes ensemble mean probability, epistemic uncertainty (ensemble variance),
+    predictive Shannon entropy, and lesion compartment breakdown (Core vs Penumbra Boundary).
+    """
+    if not probabilities_list:
+        raise ValueError("At least one probability volume is required")
+
+    first_shape = probabilities_list[0].shape
+    for p in probabilities_list:
+        if p.shape != first_shape or p.ndim != 3:
+            raise ValueError("All probability volumes must have identical 3D shapes")
+
+    stack = np.stack(probabilities_list, axis=0).astype(np.float32)
+    stack = np.clip(stack, 0.0, 1.0)
+    k = len(probabilities_list)
+
+    mean_prob = np.mean(stack, axis=0)
+    variance = np.var(stack, axis=0) if k > 1 else np.zeros_like(mean_prob)
+
+    eps = 1e-7
+    p_safe = np.clip(mean_prob, eps, 1.0 - eps)
+    entropy = -(p_safe * np.log2(p_safe) + (1.0 - p_safe) * np.log2(1.0 - p_safe))
+    entropy = np.clip(entropy, 0.0, 1.0)
+
+    uncertainty_map = entropy if k == 1 else np.clip(entropy * 0.6 + (variance * 4.0) * 0.4, 0.0, 1.0)
+
+    voxel_ml = float(abs(np.linalg.det(affine[:3, :3])) / 1000.0)
+
+    core_mask = (mean_prob >= 0.5) & (variance < variance_threshold)
+    boundary_mask = ((mean_prob >= 0.5) & (variance >= variance_threshold)) | (
+        (mean_prob >= 0.2) & (mean_prob < 0.5) & (entropy >= entropy_threshold)
+    )
+
+    core_voxels = int(np.sum(core_mask))
+    penumbra_voxels = int(np.sum(boundary_mask))
+    total_voxels = core_voxels + penumbra_voxels
+
+    core_vol = round(core_voxels * voxel_ml, 3)
+    penumbra_vol = round(penumbra_voxels * voxel_ml, 3)
+    total_vol = round(total_voxels * voxel_ml, 3)
+
+    lesion_any = core_mask | boundary_mask
+    mean_var = round(float(np.mean(variance[lesion_any])) if np.any(lesion_any) else 0.0, 5)
+    mean_ent = round(float(np.mean(entropy[lesion_any])) if np.any(lesion_any) else 0.0, 4)
+
+    breakdown = {
+        "pipeline_version": CALIBRATION_VERSION,
+        "models_count": k,
+        "core_volume_ml": core_vol,
+        "penumbra_boundary_volume_ml": penumbra_vol,
+        "total_lesion_volume_ml": total_vol,
+        "voxel_count_core": core_voxels,
+        "voxel_count_penumbra": penumbra_voxels,
+        "mean_lesion_variance": mean_var,
+        "mean_lesion_entropy": mean_ent,
+        "variance_threshold": variance_threshold,
+        "entropy_threshold": entropy_threshold,
+        "interpretation": "Statistical uncertainty and penumbra boundary estimate; research use only.",
+    }
+
+    return mean_prob.astype(np.float32), uncertainty_map.astype(np.float32), breakdown

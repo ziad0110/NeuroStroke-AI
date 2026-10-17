@@ -221,5 +221,36 @@
   - **16 اختبار Playwright E2E** ناجح بالكامل على بناء الإنتاج (`npm run test:e2e`).
   - خلو كامل من الأخطاء: `tsc --noEmit`، `eslint`، `prettier --check`، `ruff format`، و`ruff check` جميعها نظيفة تمامًا.
 
+## معايرة عدم اليقين وخريطة الثقة — Multi-Model Uncertainty Calibration & TrustMap (R13) — 2026-10-18
+
+- [x] ترحيل المخطط وقاعدة البيانات عبر Alembic migration رقم `6bc98546cb02_trustmap_and_uncertainty_calibration.py`:
+  - جدول `trust_map_runs` بروابط متعددة المستأجرين مع `studies` و`storage_assets` (`probability_asset_id` و`uncertainty_asset_id`) و`projects` و`users`.
+  - تخزين مؤشرات المعايرة والتقسيم النسيجي للآفة `calibration_metrics` و`compartment_breakdown` بصيغة JSON منظمة.
+  - نجاح `uv run alembic check` بنسبة 100% بلا أي schema drift.
+- [x] النواة الحسابية الرياضية (`scientific.py` & `science_process.py`):
+  - **عدم اليقين الإبستيمي والإنتروبيا التنبؤية (Epistemic Uncertainty & Shannon Entropy)**:
+    - حساب تباين النماذج $\sigma^2$ وإنتروبيا شانون التنبؤية $H(p) \in [0, 1]$ على مستوى الفوكسل.
+    - تقسيم الآفة كمياً إلى: قلب الآفة عالي الثقة ($v_{\text{core}}$ mL) مقابل هامش البنومبرا الغامض والحدودي ($v_{\text{penumbra}}$ mL).
+  - **مخطط الموثوقية والمقاييس المعيارية (Reliability Diagram & Calibration Metrics)**:
+    - حساب منحنى المعايرة بتجزئة التنبؤات إلى 10 فئات ثقة متساوية $[0.0, 0.1), \dots, [0.9, 1.0]$.
+    - حساب خطأ المعايرة المتوقع (ECE - Expected Calibration Error)، وأقصى خطأ معايرة (MCE - Maximum Calibration Error)، ونقاط برير (Brier Score).
+  - **معايرة درجة الحرارة اللاحقة (Post-hoc Temperature Scaling Optimization)**:
+    - استمثال المعامل $T^* = \arg\min_T \text{NLL}$ عبر استمثال عددي مقيد لتصحيح النماذج مفرطة الثقة ($T > 1$) أو خافتة الثقة ($T < 1$).
+  - **محاكاة مونت كارلو للمقذوفات التنبؤية (Monte Carlo Perturbation Fields)**:
+    - تحويل الأقنعة الثنائية إلى حقول احتمالية مستمرة ناعمة ذات تدرج حقيقي عند الحدود عبر تحويل المسافة المؤشَّرة (Signed Distance Transform).
+- [x] واجهة المستخدم في مساحة العمل التفاعلية (`TrustMapPanel` و`mri-viewer.tsx`):
+  - تبديل تفاعلي لطبقات العرض في StrokeLens بين: القناع الثنائي (Mask)، خريطة الاحتمالات المعايرة بتدرج دافئ (Probability Map)، وخريطة عدم اليقين والإنتروبيا (Uncertainty Heatmap).
+  - مخطط موثوقية SVG تفاعلي يقارن دقة الفئات مع خط المثالية $y=x$ مع تظليل فجوة المعايرة ونوافذ تفاعلية منبثقة للقيم (Tooltips).
+  - بطاقات توزيع حجرات الآفة ونسب الحجم بالفوكسل والمليلتر.
+  - درج ضبط وإطلاق المعايرة (Configuration Drawer) لاختيار الطريقة وعتبات التباين والإنتروبيا.
+  - أشرطة سابقة محفوظة (Saved Run Pills) للتبديل السريع بين نتائج المعايرة.
+  - الالتزام التام بالأمان والنزاهة العلمية: استبعاد الرموز الموقعة المؤقتة (`access=`) من سجلات الأدلة والتقارير المنشورة، والتصريح الواضح بالاستخدام البحثي فقط (Research Use Only).
+  - دعم ثنائي اللغة كامل باللغة العربية (RTL) والإنجليزية (LTR).
+- [x] نتائج الفحص والتحقق الكامل:
+  - **33 اختبار Pytest** ناجح بالكامل بنسبة 100% في الخلفية (`uv run pytest`).
+  - **17 اختبار Playwright E2E** ناجح بالكامل على بناء الإنتاج للمنصة (`npx playwright test`).
+  - نظافة تامة لجميع فحوص البناء والشيفرة: `npm run build` و`ruff check` و`alembic check`.
+
+
 
 

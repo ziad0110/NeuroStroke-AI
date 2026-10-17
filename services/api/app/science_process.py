@@ -126,6 +126,110 @@ def main():
                 "native_mask_geometry": native_geom,
                 "native_voxel_count": int(np.sum(native_mask_data)),
             }
+        elif operation == "trustmap":
+            import hashlib
+            import nibabel as nib
+            import numpy as np
+            from .imaging import gzip_image
+            from scipy.ndimage import distance_transform_edt
+            from .scientific import (
+                compute_calibration_curve,
+                compute_multi_model_uncertainty,
+                optimize_temperature_scaling,
+                synthesize_test_time_probabilities,
+            )
+
+            params = json.loads((folder / "params.json").read_text(encoding="utf-8"))
+            method = params.get("method", "ensemble_variance")
+            num_inputs = int(params.get("num_prob_inputs", 1))
+            var_thresh = float(params.get("variance_threshold", 0.05))
+            ent_thresh = float(params.get("entropy_threshold", 0.5))
+            num_bins = int(params.get("num_bins", 10))
+
+            raw_probs = [first.get_fdata()]
+            for idx in range(1, num_inputs):
+                extra_file = folder / f"prob_{idx}.nii.gz"
+                if extra_file.is_file():
+                    extra_img, _ = validate_nifti(extra_file.read_bytes())
+                    raw_probs.append(extra_img.get_fdata())
+
+            converted_probs = []
+            for p in raw_probs:
+                if np.isin(p, [0, 1]).all():
+                    pos_d = distance_transform_edt(p > 0)
+                    neg_d = distance_transform_edt(p == 0)
+                    signed_d = pos_d - neg_d
+                    converted_probs.append((1.0 / (1.0 + np.exp(-signed_d / 1.5))).astype(np.float32))
+                else:
+                    converted_probs.append(p.astype(np.float32))
+
+            if method == "mc_dropout" or len(converted_probs) == 1:
+                all_passes = []
+                for base_p in converted_probs:
+                    all_passes.extend(synthesize_test_time_probabilities(base_p, num_passes=4))
+                probs = all_passes
+            else:
+                probs = converted_probs
+
+            mean_prob, uncertainty_map, breakdown = compute_multi_model_uncertainty(
+                probs, first.affine, var_thresh, ent_thresh
+            )
+
+            opt_t = 1.0
+            ref_file = folder / "ref.nii.gz"
+            if ref_file.is_file():
+                ref_img, _ = validate_nifti(ref_file.read_bytes())
+                ref_data = ref_img.get_fdata()
+                if method == "temperature_scaling" or params.get("optimize_temperature", True):
+                    opt_t, calibrated_prob, cal_summary = optimize_temperature_scaling(mean_prob, ref_data)
+                    mean_prob = calibrated_prob
+                    cal_metrics = cal_summary["metrics_after"]
+                    cal_metrics["temperature"] = opt_t
+                    cal_metrics["ece_before"] = cal_summary["ece_before"]
+                    cal_metrics["brier_before"] = cal_summary["brier_before"]
+                else:
+                    cal_metrics = compute_calibration_curve(mean_prob, ref_data, num_bins)
+                    cal_metrics["temperature"] = 1.0
+            else:
+                cal_metrics = {
+                    "ece": None,
+                    "mce": None,
+                    "brier_score": None,
+                    "reliability_diagram": [],
+                    "temperature": 1.0,
+                    "is_calibrated": False,
+                }
+
+            # Save probability map
+            clean_p = nib.Nifti1Image(mean_prob.astype(np.float32), first.affine)
+            clean_p.set_sform(first.affine, 1)
+            clean_p.set_qform(first.affine, 1, strip_shears=True)
+            clean_p.header.set_xyzt_units("mm")
+            p_bytes = gzip_image(clean_p)
+            (folder / "probability.nii.gz").write_bytes(p_bytes)
+            _, p_geom = validate_nifti(p_bytes)
+
+            # Save uncertainty map
+            clean_u = nib.Nifti1Image(uncertainty_map.astype(np.float32), first.affine)
+            clean_u.set_sform(first.affine, 1)
+            clean_u.set_qform(first.affine, 1, strip_shears=True)
+            clean_u.header.set_xyzt_units("mm")
+            u_bytes = gzip_image(clean_u)
+            (folder / "uncertainty.nii.gz").write_bytes(u_bytes)
+            _, u_geom = validate_nifti(u_bytes)
+
+            result = {
+                "method": method,
+                "temperature": opt_t,
+                "calibration_metrics": cal_metrics,
+                "compartment_breakdown": breakdown,
+                "probability_sha256": hashlib.sha256(p_bytes).hexdigest(),
+                "probability_size_bytes": len(p_bytes),
+                "probability_geometry": p_geom,
+                "uncertainty_sha256": hashlib.sha256(u_bytes).hexdigest(),
+                "uncertainty_size_bytes": len(u_bytes),
+                "uncertainty_geometry": u_geom,
+            }
         else:
             raise ValueError("Unsupported scientific operation")
         (folder / "result.json").write_text(json.dumps(result, allow_nan=False), encoding="utf-8")

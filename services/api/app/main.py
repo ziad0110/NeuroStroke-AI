@@ -454,10 +454,30 @@ def manifest(
     overlay_valid = bool(mask and images and all(same_grid(mask.geometry, a.geometry) for a in images))
     if mask and not overlay_valid:
         aligned = False
+    from .research_models import AnnotationVersion, ResearchReport, TrustMapRun
+
+    latest_trustmap = db.scalars(
+        select(TrustMapRun)
+        .where(TrustMapRun.study_id == ident, TrustMapRun.status == "completed")
+        .order_by(TrustMapRun.created_at.desc())
+    ).first()
+
+    trust_prob_asset = db.get(Asset, latest_trustmap.probability_asset_id) if latest_trustmap else None
+    trust_unc_asset = db.get(Asset, latest_trustmap.uncertainty_asset_id) if latest_trustmap else None
+
     semantics = prediction.provenance.get("profile", {}) if prediction else {}
-    documented_probability = bool(probability and semantics.get("probability_semantics"))
-    uncertainty = documented_probability and bool(semantics.get("uncertainty_method"))
-    from .research_models import AnnotationVersion, ResearchReport
+    if latest_trustmap and trust_prob_asset:
+        probability = trust_prob_asset
+        documented_probability = True
+        semantics = {
+            "probability_semantics": f"Calibrated voxel probability [{latest_trustmap.method}]",
+            "uncertainty_method": latest_trustmap.method,
+            "calibration_limitations": "Research Use Only: Empirical validation probabilities, not clinical certainty.",
+        }
+        uncertainty = True
+    else:
+        documented_probability = bool(probability and semantics.get("probability_semantics"))
+        uncertainty = documented_probability and bool(semantics.get("uncertainty_method"))
 
     annotation = (
         db.scalar(select(AnnotationVersion).where(AnnotationVersion.mask_asset_id == mask.id))
@@ -501,12 +521,26 @@ def manifest(
         if documented_probability and aligned
         else None,
         "trustmap": {
-            "available": bool(uncertainty and aligned),
+            "available": bool(aligned and (uncertainty or latest_trustmap)),
             "reason": "Documented probability is not clinical confidence"
-            if uncertainty
-            else "No documented probability/uncertainty method is available",
-            "method": semantics.get("uncertainty_method"),
+            if (uncertainty or latest_trustmap)
+            else "No probability map or validated uncertainty method has been supplied. A binary mask cannot establish confidence.",
+            "method": latest_trustmap.method if latest_trustmap else semantics.get("uncertainty_method"),
             "limitations": semantics.get("calibration_limitations"),
+            "run_id": latest_trustmap.id if latest_trustmap else None,
+            "temperature": latest_trustmap.temperature if latest_trustmap else None,
+            "ece": latest_trustmap.calibration_metrics.get("ece") if latest_trustmap else None,
+            "mce": latest_trustmap.calibration_metrics.get("mce") if latest_trustmap else None,
+            "brier_score": latest_trustmap.calibration_metrics.get("brier_score")
+            if latest_trustmap
+            else None,
+            "reliability_diagram": latest_trustmap.calibration_metrics.get("reliability_diagram", [])
+            if latest_trustmap
+            else [],
+            "compartments": latest_trustmap.compartment_breakdown if latest_trustmap else None,
+            "uncertainty_url": file_link(trust_unc_asset, user)
+            if (latest_trustmap and trust_unc_asset and aligned)
+            else None,
         },
         "readiness": readiness(db, study),
         "warnings": []

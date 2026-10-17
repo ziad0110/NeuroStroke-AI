@@ -45,6 +45,7 @@ import { useResearchText } from '@/lib/research-i18n';
 import { Loading, ErrorState, Badge } from './ui';
 import { LesionComponents } from './lesion-components';
 import { PreprocessingPanel } from './preprocessing-panel';
+import { TrustMapPanel } from './trustmap-panel';
 import type { ViewerHandle, View } from './mri-viewer';
 const MriViewer = dynamic(() => import('./mri-viewer'), { ssr: false, loading: () => <Loading /> });
 const AnatomyWorkspace = dynamic(() => import('./anatomy-workspace'), {
@@ -295,6 +296,7 @@ export default function Workspace({
   );
   const [mask, setMask] = useState(true);
   const [probability, setProbability] = useState(false);
+  const [trustLayer, setTrustLayer] = useState<'mask' | 'probability' | 'uncertainty'>('mask');
   const [opacity, setOpacity] = useState(0.65);
   const [color, setColor] = useState('warm');
   const [compare, setCompare] = useState(false);
@@ -645,6 +647,7 @@ export default function Workspace({
                       view={view}
                       mask={mask}
                       probability={probability && !!m.probability}
+                      layer={trustLayer}
                       opacity={opacity}
                       color={color}
                       compare={compare}
@@ -834,32 +837,27 @@ export default function Workspace({
                 />
               )}{' '}
               {panel === 'trust' && (
-                <div className="pending-feature">
-                  <Shield size={46} strokeWidth={1} />
-                  {m.probability ? (
-                    <>
-                      <Badge>{r('documentedProbability')}</Badge>
-                      <p>{m.probability.semantics}</p>
-                      <p className="small muted">{r('probabilityHelp')}</p>
-                      <p className="small">{m.trustmap.method ?? r('noUncertaintyMethod')}</p>
-                      {m.trustmap.limitations && (
-                        <p className="small muted">{m.trustmap.limitations}</p>
-                      )}
-                      <button
-                        className="button"
-                        aria-pressed={probability}
-                        onClick={() => setProbability(!probability)}
-                      >
-                        {r(probability ? 'hideProbability' : 'showProbability')}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <Badge>{t('unavailable')}</Badge>
-                      <p>{t('trustReason')}</p>
-                    </>
-                  )}
-                </div>
+                <TrustMapPanel
+                  manifest={m}
+                  studyId={id}
+                  activeLayer={trustLayer}
+                  onSelectLayer={(l) => {
+                    setTrustLayer(l);
+                    if (l === 'probability') {
+                      setProbability(true);
+                      setMask(false);
+                    } else if (l === 'mask') {
+                      setMask(true);
+                      setProbability(false);
+                    } else {
+                      setMask(false);
+                      setProbability(false);
+                    }
+                  }}
+                  onRefreshManifest={() => {
+                    predictions.reload();
+                  }}
+                />
               )}
               {panel === 'human' && (
                 <div className="pending-feature">

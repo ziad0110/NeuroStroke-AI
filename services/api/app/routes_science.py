@@ -21,8 +21,15 @@ from .research_models import (
     Experiment,
     ExperimentRun,
     PreprocessingRun,
+    TrustMapRun,
 )
-from .science_runner import compute, compute_challenge, compute_mask_inverse_mapping, compute_preprocessing
+from .science_runner import (
+    compute,
+    compute_challenge,
+    compute_mask_inverse_mapping,
+    compute_preprocessing,
+    compute_trustmap,
+)
 from .security import current_user
 from .storage import storage
 
@@ -1001,3 +1008,228 @@ def map_mask_back_to_native(
         "geometry": result["native_mask_geometry"],
         "inverse_verified": run.inverse_transform_metadata.get("inverse_transform_verified", True),
     }
+
+
+def serialize_trustmap_run(run: TrustMapRun, user, db: Session):
+    prob_asset = db.get(Asset, run.probability_asset_id)
+    unc_asset = db.get(Asset, run.uncertainty_asset_id)
+    ref_asset = db.get(Asset, run.reference_mask_asset_id) if run.reference_mask_asset_id else None
+    return {
+        "id": run.id,
+        "study_id": run.study_id,
+        "name": run.name,
+        "method": run.method,
+        "model_version_ids": run.model_version_ids,
+        "reference_mask_asset_id": run.reference_mask_asset_id,
+        "reference_mask_url": asset_link(ref_asset, user) if ref_asset else None,
+        "probability_asset_id": run.probability_asset_id,
+        "probability_url": asset_link(prob_asset, user) if prob_asset else None,
+        "uncertainty_asset_id": run.uncertainty_asset_id,
+        "uncertainty_url": asset_link(unc_asset, user) if unc_asset else None,
+        "temperature": run.temperature,
+        "calibration_metrics": run.calibration_metrics,
+        "compartment_breakdown": run.compartment_breakdown,
+        "provenance": run.provenance,
+        "status": run.status,
+        "created_at": utc_time(run.created_at),
+        "created_by": run.created_by,
+    }
+
+
+class TrustMapInput(StrictModel):
+    name: str = Field(default="TrustMap & Uncertainty Run", max_length=160)
+    method: Literal["ensemble_variance", "temperature_scaling", "entropy", "mc_dropout"] = "ensemble_variance"
+    prediction_ids: list[str] | None = None
+    reference_mask_asset_id: str | None = None
+    variance_threshold: float = Field(default=0.05, ge=0.001, le=0.5)
+    entropy_threshold: float = Field(default=0.5, ge=0.1, le=1.0)
+    num_bins: int = Field(default=10, ge=5, le=50)
+    optimize_temperature: bool = True
+
+
+@router.post("/studies/{ident}/trustmap", status_code=201)
+def create_trustmap_run(
+    ident: str,
+    payload: TrustMapInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    study = owned(db, user, Study, ident, "evaluation.run")
+
+    # Collect probability / mask input assets
+    input_assets = []
+    used_model_ids = []
+
+    if payload.prediction_ids:
+        for pid in payload.prediction_ids:
+            pred = owned(db, user, Prediction, pid)
+            if pred.study_id != study.id:
+                raise HTTPException(422, "Prediction does not belong to this study")
+            asset_id = pred.probability_asset_id or pred.mask_asset_id
+            if asset_id:
+                asset = db.get(Asset, asset_id)
+                if asset and asset.status == "validated":
+                    input_assets.append(asset)
+                    job = db.scalar(select(Job).where(Job.id == pred.inference_job_id))
+                    if job and job.model_version_id:
+                        used_model_ids.append(job.model_version_id)
+    else:
+        # Auto-discover predictions for this study
+        preds = db.scalars(
+            select(Prediction).where(Prediction.study_id == study.id).order_by(Prediction.created_at.desc())
+        ).all()
+        for pred in preds:
+            asset_id = pred.probability_asset_id or pred.mask_asset_id
+            if asset_id:
+                asset = db.get(Asset, asset_id)
+                if asset and asset.status == "validated":
+                    input_assets.append(asset)
+                    job = db.scalar(select(Job).where(Job.id == pred.inference_job_id))
+                    if job and job.model_version_id:
+                        used_model_ids.append(job.model_version_id)
+
+    if not input_assets:
+        # Fallback to study validated masks if any exist
+        masks = db.scalars(
+            select(Asset)
+            .where(Asset.study_id == study.id, Asset.purpose.in_(MASK_PURPOSES), Asset.status == "validated")
+            .order_by(Asset.created_at.desc())
+        ).all()
+        if masks:
+            input_assets.append(masks[0])
+
+    if not input_assets:
+        raise HTTPException(
+            422,
+            "Study requires at least one model prediction or mask to compute uncertainty and trust calibration",
+        )
+
+    ref_asset = None
+    if payload.reference_mask_asset_id:
+        ref_asset = mask_for(db, user, payload.reference_mask_asset_id, study.id)
+    elif payload.method == "temperature_scaling":
+        # Check if an approved annotation or ground-truth mask exists to calibrate against
+        ref_asset = db.scalars(
+            select(Asset)
+            .where(Asset.study_id == study.id, Asset.purpose.in_(MASK_PURPOSES), Asset.status == "validated")
+            .order_by(Asset.created_at.asc())
+        ).first()
+
+    params = {
+        "method": payload.method,
+        "variance_threshold": payload.variance_threshold,
+        "entropy_threshold": payload.entropy_threshold,
+        "num_bins": payload.num_bins,
+        "optimize_temperature": payload.optimize_temperature,
+    }
+
+    result, p_bytes, u_bytes = compute_trustmap(input_assets, ref_asset, params)
+
+    p_key = (
+        f"projects/{study.project_id}/studies/{study.id}/trustmap/prob-"
+        f"{result['probability_sha256'][:16]}.nii.gz"
+    )
+    prob_asset = db.scalar(select(Asset).where(Asset.storage_key == p_key))
+    if not prob_asset:
+        storage.put(p_key, p_bytes)
+        prob_asset = Asset(
+            project_id=study.project_id,
+            study_id=study.id,
+            storage_key=p_key,
+            purpose="probability",
+            sequence="DWI",
+            size_bytes=len(p_bytes),
+            sha256=result["probability_sha256"],
+            status="validated",
+            geometry=result["probability_geometry"],
+        )
+        db.add(prob_asset)
+        db.flush()
+
+    u_key = (
+        f"projects/{study.project_id}/studies/{study.id}/trustmap/unc-"
+        f"{result['uncertainty_sha256'][:16]}.nii.gz"
+    )
+    unc_asset = db.scalar(select(Asset).where(Asset.storage_key == u_key))
+    if not unc_asset:
+        storage.put(u_key, u_bytes)
+        unc_asset = Asset(
+            project_id=study.project_id,
+            study_id=study.id,
+            storage_key=u_key,
+            purpose="uncertainty",
+            sequence="DWI",
+            size_bytes=len(u_bytes),
+            sha256=result["uncertainty_sha256"],
+            status="validated",
+            geometry=result["uncertainty_geometry"],
+        )
+        db.add(unc_asset)
+        db.flush()
+
+    run = TrustMapRun(
+        project_id=study.project_id,
+        study_id=study.id,
+        name=payload.name,
+        method=payload.method,
+        model_version_ids=list(dict.fromkeys(used_model_ids)),
+        reference_mask_asset_id=ref_asset.id if ref_asset else None,
+        probability_asset_id=prob_asset.id,
+        uncertainty_asset_id=unc_asset.id,
+        temperature=result["temperature"],
+        calibration_metrics=result["calibration_metrics"],
+        compartment_breakdown=result["compartment_breakdown"],
+        provenance={
+            "pipeline_version": "uncertainty-calibration-v1",
+            "inputs_count": len(input_assets),
+            "calibrated_against_reference": bool(ref_asset),
+            "disclaimer": "Research Use Only. Statistical uncertainty and penumbra estimation; not clinical diagnosis certainty.",
+        },
+        status="completed",
+        created_by=user.id,
+    )
+    db.add(run)
+    db.flush()
+
+    event(
+        db,
+        user,
+        study,
+        "trustmap.generated",
+        {
+            "run_id": run.id,
+            "method": payload.method,
+            "temperature": result["temperature"],
+            "ece": result["calibration_metrics"].get("ece"),
+            "core_volume_ml": result["compartment_breakdown"].get("core_volume_ml"),
+            "penumbra_volume_ml": result["compartment_breakdown"].get("penumbra_boundary_volume_ml"),
+        },
+    )
+    db.commit()
+    return serialize_trustmap_run(run, user, db)
+
+
+@router.get("/studies/{ident}/trustmap")
+def list_study_trustmap_runs(
+    ident: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    study = owned(db, user, Study, ident)
+    runs = db.scalars(
+        select(TrustMapRun)
+        .where(TrustMapRun.study_id == study.id)
+        .order_by(TrustMapRun.created_at.desc())
+        .limit(100)
+    ).all()
+    return [serialize_trustmap_run(r, user, db) for r in runs]
+
+
+@router.get("/trustmap/{ident}")
+def get_trustmap_run(
+    ident: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    run = owned(db, user, TrustMapRun, ident)
+    return serialize_trustmap_run(run, user, db)

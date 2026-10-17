@@ -5,6 +5,7 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     String,
@@ -357,4 +358,42 @@ class PreprocessingRun(TenantIdentity, Base):
             name="fk_prep_study",
         ),
         UniqueConstraint("project_id", "id", name="uq_prep_run_project_id"),
+    )
+
+
+class TrustMapRun(TenantIdentity, Base):
+    __tablename__ = "trustmap_runs"
+    study_id: Mapped[str] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(160))
+    method: Mapped[str] = mapped_column(
+        String(32)
+    )  # 'ensemble_variance', 'temperature_scaling', 'entropy', 'mc_dropout'
+    model_version_ids: Mapped[list] = mapped_column(JSON, default=list)
+    reference_mask_asset_id: Mapped[str | None] = mapped_column(String(36))
+    probability_asset_id: Mapped[str] = mapped_column(String(36))
+    uncertainty_asset_id: Mapped[str] = mapped_column(String(36))
+    temperature: Mapped[float] = mapped_column(Float, default=1.0)
+    calibration_metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    compartment_breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
+    provenance: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="completed")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "study_id", "probability_asset_id"],
+            ["storage_assets.project_id", "storage_assets.study_id", "storage_assets.id"],
+            name="fk_trustmap_probability",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "study_id", "uncertainty_asset_id"],
+            ["storage_assets.project_id", "storage_assets.study_id", "storage_assets.id"],
+            name="fk_trustmap_uncertainty",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "study_id"],
+            ["studies.project_id", "studies.id"],
+            name="fk_trustmap_study",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_trustmap_run_project_id"),
+        CheckConstraint("status in ('completed', 'failed')", name="ck_trustmap_status"),
     )

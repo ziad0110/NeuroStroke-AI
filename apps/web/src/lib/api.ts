@@ -76,6 +76,14 @@ export type Manifest = {
     reason: string;
     method?: string | null;
     limitations?: string | null;
+    run_id?: string | null;
+    temperature?: number | null;
+    ece?: number | null;
+    mce?: number | null;
+    brier_score?: number | null;
+    reliability_diagram?: ReliabilityBin[];
+    compartments?: CompartmentBreakdown | null;
+    uncertainty_url?: string | null;
   };
   warnings: string[];
 };
@@ -166,6 +174,61 @@ export type PreprocessingRun = {
   output_sha256: string | null;
   mask_sha256: string | null;
 };
+export type ReliabilityBin = {
+  bin_idx: number;
+  bin_lower: number;
+  bin_upper: number;
+  confidence: number;
+  accuracy: number;
+  count: number;
+  calibration_gap: number;
+};
+export type CalibrationMetrics = {
+  pipeline_version?: string;
+  ece: number | null;
+  mce: number | null;
+  brier_score: number | null;
+  reliability_diagram: ReliabilityBin[];
+  total_voxels?: number;
+  is_calibrated?: boolean;
+  temperature?: number;
+  ece_before?: number;
+  brier_before?: number;
+};
+export type CompartmentBreakdown = {
+  pipeline_version?: string;
+  models_count?: number;
+  core_volume_ml: number;
+  penumbra_boundary_volume_ml: number;
+  total_lesion_volume_ml: number;
+  voxel_count_core: number;
+  voxel_count_penumbra: number;
+  mean_lesion_variance: number;
+  mean_lesion_entropy: number;
+  variance_threshold?: number;
+  entropy_threshold?: number;
+  interpretation?: string;
+};
+export type TrustMapRun = {
+  id: string;
+  study_id: string;
+  name: string;
+  method: 'ensemble_variance' | 'temperature_scaling' | 'entropy' | 'mc_dropout';
+  model_version_ids: string[];
+  reference_mask_asset_id: string | null;
+  reference_mask_url: string | null;
+  probability_asset_id: string;
+  probability_url: string | null;
+  uncertainty_asset_id: string;
+  uncertainty_url: string | null;
+  temperature: number;
+  calibration_metrics: CalibrationMetrics;
+  compartment_breakdown: CompartmentBreakdown;
+  provenance: Record<string, unknown>;
+  status: string;
+  created_at: string;
+  created_by: string;
+};
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -208,7 +271,19 @@ export function downloadEvidence(
     is_synthetic: manifest.study.is_demo,
     geometry: manifest.volumes.map((v) => ({ sequence: v.sequence, geometry: v.geometry })),
     measurement: manifest.measurement,
-    trustmap: manifest.trustmap,
+    trustmap: {
+      available: manifest.trustmap.available,
+      reason: manifest.trustmap.reason,
+      method: manifest.trustmap.method,
+      limitations: manifest.trustmap.limitations,
+      run_id: manifest.trustmap.run_id,
+      temperature: manifest.trustmap.temperature,
+      ece: manifest.trustmap.ece,
+      mce: manifest.trustmap.mce,
+      brier_score: manifest.trustmap.brier_score,
+      reliability_diagram: manifest.trustmap.reliability_diagram,
+      compartments: manifest.trustmap.compartments,
+    },
     ai_prediction: manifest.prediction?.source === 'model_output' ? manifest.prediction : null,
     selected_prediction: manifest.prediction,
     selected_mask: manifest.mask ? { id: manifest.mask.id, source: manifest.mask.source } : null,

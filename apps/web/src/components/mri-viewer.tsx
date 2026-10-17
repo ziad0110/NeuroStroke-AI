@@ -20,6 +20,7 @@ type Props = {
   view: View;
   mask: boolean;
   probability?: boolean;
+  layer?: 'mask' | 'probability' | 'uncertainty';
   opacity: number;
   color: string;
   compare: boolean;
@@ -27,7 +28,19 @@ type Props = {
   onRetry: () => void;
 };
 export default forwardRef<ViewerHandle, Props>(function MriViewer(
-  { manifest, sequence, view, mask, probability = false, opacity, color, compare, split, onRetry },
+  {
+    manifest,
+    sequence,
+    view,
+    mask,
+    probability = false,
+    layer,
+    opacity,
+    color,
+    compare,
+    split,
+    onRetry,
+  },
   ref,
 ) {
   const { t } = useLocale();
@@ -131,6 +144,7 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
         if (!currentVolume) throw new Error('Registered volume is no longer available');
         const currentMask = fresh.aligned ? fresh.mask?.url : undefined;
         const currentProbability = fresh.aligned ? fresh.probability?.url : undefined;
+        const currentUncertainty = fresh.aligned ? fresh.trustmap?.uncertainty_url : undefined;
         const options = {
           backColor: [0.015, 0.023, 0.035, 1] as [number, number, number, number],
           show3Dcrosshair: true,
@@ -177,6 +191,18 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
                 },
               ]
             : []),
+          ...(currentUncertainty
+            ? [
+                {
+                  url: currentUncertainty,
+                  name: 'uncertainty-map.nii.gz',
+                  colormap: 'jet',
+                  cal_min: 0,
+                  cal_max: 1,
+                  opacity: 0,
+                },
+              ]
+            : []),
         ];
         await Promise.all([nv.loadVolumes(images), clean.loadVolumes([images[0]])]);
         if (disposed) {
@@ -216,6 +242,8 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
     manifest.study.id,
     manifest.mask?.id,
     manifest.prediction?.id,
+    manifest.probability?.url,
+    manifest.trustmap?.uncertainty_url,
   ]);
   useEffect(() => {
     const nv = instance.current;
@@ -224,14 +252,20 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
     const slice = { axial: 0, coronal: 1, sagittal: 2, render: 4, multi: 3 }[view];
     nv.setSliceType(slice);
     clean.setSliceType(slice);
+    const active = layer ?? (probability ? 'probability' : mask ? 'mask' : 'none');
     if (nv.volumes[1]) {
-      nv.setOpacity(1, mask && !probability ? opacity : 0);
+      nv.setOpacity(1, active === 'mask' ? opacity : 0);
       nv.setColormap(nv.volumes[1].id, color);
     }
-    if (nv.volumes[2]) nv.setOpacity(2, probability ? opacity : 0);
+    if (nv.volumes[2]) {
+      nv.setOpacity(2, active === 'probability' ? opacity : 0);
+    }
+    if (nv.volumes[3]) {
+      nv.setOpacity(3, active === 'uncertainty' ? opacity : 0);
+    }
     nv.drawScene();
     clean.drawScene();
-  }, [view, mask, probability, opacity, color, generation]);
+  }, [view, mask, probability, layer, opacity, color, generation]);
   return (
     <div
       className="mri-canvas-wrap"
