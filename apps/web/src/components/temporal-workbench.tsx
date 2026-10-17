@@ -4,18 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
-  Calendar,
-  CheckCircle2,
   ChevronDown,
   Clock,
   Download,
-  Eye,
-  GitCommit,
   Layers,
   Play,
-  RotateCcw,
-  Sparkles,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
@@ -32,6 +25,9 @@ type Props = {
 
 export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId }: Props) {
   const r = useResearchText();
+  const isWritable = account
+    ? account.projects.some((p) => ['admin', 'researcher', 'ml_engineer'].includes(p.role))
+    : true;
   const [analyses, setAnalyses] = useState<TemporalAnalysis[]>([]);
   const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(
     initialAnalysisId || null,
@@ -74,9 +70,9 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
         ]);
         if (cancelled) return;
         setAnalyses(analysisList);
-        if (analysisList.length > 0 && !activeAnalysisId) {
-          setActiveAnalysisId(analysisList[0].id);
-        }
+        setActiveAnalysisId(
+          (prev) => prev || (analysisList.length > 0 ? analysisList[0].id : null),
+        );
 
         // Unique subjects
         const subjMap = new Map<string, string>();
@@ -134,9 +130,11 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
   // Active analysis object
   const activeAnalysis = analyses.find((a) => a.id === activeAnalysisId) || analyses[0] || null;
 
+  const evolutionMapUrl = activeAnalysis?.evolution_map_url;
+
   // Load 3D Evolution Map in NiiVue when active analysis changes
   useEffect(() => {
-    if (!activeAnalysis?.evolution_map_url || !canvasRef.current) return;
+    if (!evolutionMapUrl || !canvasRef.current) return;
     let disposed = false;
     let nv: Niivue | null = null;
 
@@ -156,7 +154,7 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
         await nv.attachToCanvas(canvasRef.current);
         await nv.loadVolumes([
           {
-            url: activeAnalysis!.evolution_map_url!,
+            url: evolutionMapUrl,
             name: 'evolution_map.nii.gz',
             colormap: 'jet',
             cal_min: 0,
@@ -186,7 +184,7 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
       }
       nvInstance.current = null;
     };
-  }, [activeAnalysis?.id, activeAnalysis?.evolution_map_url]);
+  }, [evolutionMapUrl]);
 
   // Handle launching new temporal analysis
   async function handleLaunch(e: React.FormEvent) {
@@ -349,13 +347,26 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
             </div>
           </div>
 
+          <div className="mt-3">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">
+              Analysis Name
+            </label>
+            <input
+              type="text"
+              className="input"
+              value={analysisName}
+              onChange={(e) => setAnalysisName(e.target.value)}
+              placeholder="Longitudinal Lesion Evolution"
+            />
+          </div>
+
           <div className="mt-4 flex items-center justify-end gap-3 border-t border-border/30 pt-3">
             <button type="button" className="button text-xs" onClick={() => setShowLauncher(false)}>
               Cancel
             </button>
             <button
               type="submit"
-              disabled={submitting || subjectStudies.length < 2}
+              disabled={submitting || subjectStudies.length < 2 || !isWritable}
               className="button primary small font-medium"
             >
               {submitting ? 'Running analysis...' : r('launchTemporalAnalysis')}
