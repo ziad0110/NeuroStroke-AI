@@ -316,6 +316,57 @@ const words = {
   ],
   experimentDetail: ['Experiment details', 'تفاصيل التجربة'],
   casesEvaluated: ['Cases evaluated', 'الحالات المقيمة'],
+  preprocessingPipeline: [
+    'Preprocessing Pipeline & Inverse Transform',
+    'مسار المعالجة الأولية وتتبع التحويل العكسي',
+  ],
+  preprocessingHelp: [
+    'Reproducible MRI normalization, skull stripping, and isotropic resampling with verified inverse coordinate mapping.',
+    'تطبيع رنين مغناطيسي قابل للتكرار واستخلاص الدماغ وإعادة أخذ العينات مع تحقق دقيق من التحويل العكسي.',
+  ],
+  runPreprocessing: ['Run Preprocessing Pipeline', 'تشغيل مسار المعالجة'],
+  pipelineName: ['Pipeline Name', 'اسم مسار المعالجة'],
+  resamplingMode: ['Spatial Resampling', 'إعادة أخذ العينات المكانية'],
+  isotropic1mm: ['1.0mm Isotropic ([1, 1, 1] mm)', '1.0mm متناحٍ ([1, 1, 1] مم)'],
+  isotropic15mm: ['1.5mm Isotropic ([1.5, 1.5, 1.5] mm)', '1.5mm متناحٍ ([1.5, 1.5, 1.5] مم)'],
+  keepNativeSpacing: ['Keep Native Spacing', 'الحفاظ على أبعاد الفوكسل الأصلية'],
+  skullStrip: ['Brain Extraction (Skull Stripping)', 'استخلاص الدماغ (إزالة الجمجمة)'],
+  skullStripHelp: [
+    'Computes intracranial cavity mask to eliminate non-brain artifacts.',
+    'حساب قناع التجويف داخل القحف لعزل أنسجة الدماغ.',
+  ],
+  intensityNorm: ['Intensity Normalization', 'تطبيع شدة الإشارة'],
+  zScoreNorm: [
+    'Z-Score (Brain tissue zero-mean, unit-variance)',
+    'Z-Score (متوسط صفري وتباين أحادي داخل الدماغ)',
+  ],
+  minMaxNorm: ['Min-Max ([0, 1] Scaling)', 'Min-Max (تحجيم بين 0 و1)'],
+  percentileClip: [
+    'Percentile Clip (1%-99% Robust scaling)',
+    'اقتطاع مئيني (تحجيم قوي بين 1% و99%)',
+  ],
+  noneNorm: ['None (Raw signal)', 'بدون (الإشارة الخام)'],
+  inverseTransformTracking: [
+    'Inverse Coordinate Transform Tracking',
+    'تتبع التحويل الهندسي العكسي',
+  ],
+  verifiedIntegrity: ['Verified Geometry (<10⁻⁴ mm error)', 'هندسة موثقة (خطأ أقل من 10⁻⁴ مم)'],
+  nativeGrid: ['Native Acquisition Grid', 'شبكة التصوير الأصلية'],
+  prepGrid: ['Preprocessed Grid', 'الشبكة بعد المعالجة'],
+  cornerError: ['Max Corner Roundtrip Error', 'أقصى خطأ ارتدادي للأركان'],
+  previewInStrokeLens: ['Preview in StrokeLens', 'معاينة في StrokeLens'],
+  mapMaskBack: ['Map Prediction Mask to Native Grid', 'تحويل قناع التنبؤ إلى الشبكة الأصلية'],
+  mapMaskHelp: [
+    'Re-samples preprocessed mask back to native voxel grid using exact inverse transform.',
+    'إعادة تحويل القناع المعالج إلى شبكة الفوكسل الأصلية بالتحويل العكسي الدقيق.',
+  ],
+  mappedToNativeSuccess: [
+    'Mask mapped to native grid successfully',
+    'تم تحويل القناع إلى الشبكة الأصلية بنجاح',
+  ],
+  qcStatistics: ['Quality Control & Signal Statistics', 'مراقبة الجودة وإحصاءات الإشارة'],
+  brainVolumeMl: ['Brain Volume (mL)', 'حجم الدماغ (مل)'],
+  brainMaskVoxels: ['Brain Mask Voxels', 'عدد فوكسلات الدماغ'],
 } as const;
 
 export function useResearchText() {

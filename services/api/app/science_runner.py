@@ -87,9 +87,101 @@ def compute_challenge(asset, recipe, parameters=None, seed=42):
             )
         except subprocess.TimeoutExpired as exc:
             raise HTTPException(422, "Challenge computation exceeded the configured time limit") from exc
-        if result.returncode or not (folder / "result.json").is_file() or not (folder / "variant.nii.gz").is_file():
+        if (
+            result.returncode
+            or not (folder / "result.json").is_file()
+            or not (folder / "variant.nii.gz").is_file()
+        ):
             raise HTTPException(422, "Challenge computation failed validation or resource limits")
         res = json.loads((folder / "result.json").read_text(encoding="utf-8"))
         variant_bytes = (folder / "variant.nii.gz").read_bytes()
         return res, variant_bytes
 
+
+def compute_preprocessing(asset, config=None):
+    cfg = settings()
+    private = cfg.storage_root.resolve().parent / "quarantine"
+    private.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="prep-", dir=private) as folder_name:
+        folder = Path(folder_name).resolve()
+        if not folder.is_relative_to(private.resolve()):
+            raise RuntimeError("Invalid computation directory")
+        content = storage.get(asset.storage_key)
+        if hashlib.sha256(content).hexdigest() != asset.sha256:
+            raise HTTPException(409, "Asset checksum mismatch; preprocessing was not accepted")
+        (folder / "first.nii.gz").write_bytes(content)
+        (folder / "params.json").write_text(json.dumps(config or {}), encoding="utf-8")
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "app.science_process",
+                    "preprocess",
+                    str(folder),
+                    str(cfg.validation_memory_mb),
+                    str(cfg.validation_timeout_seconds),
+                ],
+                cwd=folder,
+                env=isolated_environment(cfg),
+                timeout=cfg.validation_timeout_seconds,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(422, "Preprocessing computation exceeded the configured time limit") from exc
+        if (
+            result.returncode
+            or not (folder / "result.json").is_file()
+            or not (folder / "output.nii.gz").is_file()
+        ):
+            raise HTTPException(422, "Preprocessing computation failed validation or resource limits")
+        res = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+        output_bytes = (folder / "output.nii.gz").read_bytes()
+        mask_bytes = (folder / "mask.nii.gz").read_bytes() if (folder / "mask.nii.gz").is_file() else None
+        return res, output_bytes, mask_bytes
+
+
+def compute_mask_inverse_mapping(mask_asset, inverse_metadata):
+    cfg = settings()
+    private = cfg.storage_root.resolve().parent / "quarantine"
+    private.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="mapmask-", dir=private) as folder_name:
+        folder = Path(folder_name).resolve()
+        if not folder.is_relative_to(private.resolve()):
+            raise RuntimeError("Invalid computation directory")
+        content = storage.get(mask_asset.storage_key)
+        if hashlib.sha256(content).hexdigest() != mask_asset.sha256:
+            raise HTTPException(409, "Asset checksum mismatch; mask mapping was not accepted")
+        (folder / "first.nii.gz").write_bytes(content)
+        (folder / "params.json").write_text(json.dumps(inverse_metadata), encoding="utf-8")
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "app.science_process",
+                    "map_mask",
+                    str(folder),
+                    str(cfg.validation_memory_mb),
+                    str(cfg.validation_timeout_seconds),
+                ],
+                cwd=folder,
+                env=isolated_environment(cfg),
+                timeout=cfg.validation_timeout_seconds,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(422, "Mask mapping exceeded the configured time limit") from exc
+        if (
+            result.returncode
+            or not (folder / "result.json").is_file()
+            or not (folder / "native_mask.nii.gz").is_file()
+        ):
+            raise HTTPException(422, "Mask mapping computation failed validation or resource limits")
+        res = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+        native_bytes = (folder / "native_mask.nii.gz").read_bytes()
+        return res, native_bytes

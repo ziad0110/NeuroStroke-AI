@@ -20,8 +20,9 @@ from .research_models import (
     Evaluation,
     Experiment,
     ExperimentRun,
+    PreprocessingRun,
 )
-from .science_runner import compute, compute_challenge
+from .science_runner import compute, compute_challenge, compute_mask_inverse_mapping, compute_preprocessing
 from .security import current_user
 from .storage import storage
 
@@ -305,9 +306,7 @@ def create_challenge(payload: ChallengeInput, db: Session = Depends(get_db), use
     if input_asset.status != "validated":
         raise HTTPException(422, "Input sequence asset must be validated")
 
-    result, variant_bytes = compute_challenge(
-        input_asset, payload.recipe, payload.parameters, payload.seed
-    )
+    result, variant_bytes = compute_challenge(input_asset, payload.recipe, payload.parameters, payload.seed)
     variant_key = (
         f"projects/{study.project_id}/studies/{study.id}/challenges/{payload.sequence.lower()}-"
         f"{result['variant_sha256'][:16]}.nii.gz"
@@ -774,3 +773,231 @@ def experiment_run_detail(ident: str, db: Session = Depends(get_db), user=Depend
     return serialize_experiment_run(row, db)
 
 
+def serialize_preprocessing_run(row: PreprocessingRun, db: Session, user):
+    input_asset = db.get(Asset, row.input_asset_id)
+    output_asset = db.get(Asset, row.output_asset_id)
+    mask_asset = db.get(Asset, row.mask_asset_id) if row.mask_asset_id else None
+    return {
+        "id": row.id,
+        "project_id": row.project_id,
+        "study_id": row.study_id,
+        "sequence": row.sequence,
+        "pipeline_name": row.pipeline_name,
+        "pipeline_version": row.pipeline_version,
+        "config": row.config,
+        "inverse_transform_metadata": row.inverse_transform_metadata,
+        "qc_metrics": row.qc_metrics,
+        "status": row.status,
+        "created_by": row.created_by,
+        "created_at": utc_time(row.created_at),
+        "input_asset_id": row.input_asset_id,
+        "output_asset_id": row.output_asset_id,
+        "mask_asset_id": row.mask_asset_id,
+        "input_url": asset_link(input_asset, user) if input_asset else None,
+        "output_url": asset_link(output_asset, user) if output_asset else None,
+        "mask_url": asset_link(mask_asset, user) if mask_asset else None,
+        "output_sha256": output_asset.sha256 if output_asset else None,
+        "mask_sha256": mask_asset.sha256 if mask_asset else None,
+    }
+
+
+class PreprocessingInput(StrictModel):
+    sequence: Literal["DWI", "ADC", "FLAIR"]
+    pipeline_name: str = "Isotropic Resampling & Skull Strip"
+    resample: bool = True
+    target_spacing: list[float] = [1.0, 1.0, 1.0]
+    skull_strip: bool = True
+    intensity_norm: Literal["z_score", "min_max", "percentile_clip", "none"] = "z_score"
+
+
+@router.post("/studies/{ident}/preprocessing", status_code=201)
+def run_study_preprocessing(
+    ident: str,
+    payload: PreprocessingInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    study = owned(db, user, Study, ident, "evaluation.run")
+    series = db.scalar(
+        select(Series).where(Series.study_id == study.id, Series.sequence_type == payload.sequence)
+    )
+    if not series:
+        raise HTTPException(422, f"Sequence {payload.sequence} is not available in this study")
+    input_asset = owned(db, user, Asset, series.asset_id)
+    if input_asset.status != "validated":
+        raise HTTPException(422, "Input sequence asset must be validated")
+
+    config = {
+        "resample": payload.resample,
+        "target_spacing": payload.target_spacing,
+        "skull_strip": payload.skull_strip,
+        "intensity_norm": payload.intensity_norm,
+    }
+
+    result, output_bytes, mask_bytes = compute_preprocessing(input_asset, config)
+
+    output_key = (
+        f"projects/{study.project_id}/studies/{study.id}/preprocessing/{payload.sequence.lower()}-"
+        f"{result['output_sha256'][:16]}.nii.gz"
+    )
+    output_asset = db.scalar(select(Asset).where(Asset.storage_key == output_key))
+    if not output_asset:
+        storage.put(output_key, output_bytes)
+        output_asset = Asset(
+            project_id=study.project_id,
+            study_id=study.id,
+            storage_key=output_key,
+            purpose="preprocessed",
+            sequence=payload.sequence,
+            size_bytes=len(output_bytes),
+            sha256=result["output_sha256"],
+            status="validated",
+            geometry=result["output_geometry"],
+        )
+        db.add(output_asset)
+        db.flush()
+
+    mask_asset = None
+    if result["has_mask"] and mask_bytes:
+        mask_key = (
+            f"projects/{study.project_id}/studies/{study.id}/preprocessing/{payload.sequence.lower()}-brainmask-"
+            f"{result['mask_sha256'][:16]}.nii.gz"
+        )
+        mask_asset = db.scalar(select(Asset).where(Asset.storage_key == mask_key))
+        if not mask_asset:
+            storage.put(mask_key, mask_bytes)
+            mask_asset = Asset(
+                project_id=study.project_id,
+                study_id=study.id,
+                storage_key=mask_key,
+                purpose="brain_mask",
+                sequence=payload.sequence,
+                size_bytes=len(mask_bytes),
+                sha256=result["mask_sha256"],
+                status="validated",
+                geometry=result["mask_geometry"],
+            )
+            db.add(mask_asset)
+            db.flush()
+
+    run = PreprocessingRun(
+        project_id=study.project_id,
+        study_id=study.id,
+        sequence=payload.sequence,
+        input_asset_id=input_asset.id,
+        output_asset_id=output_asset.id,
+        mask_asset_id=mask_asset.id if mask_asset else None,
+        pipeline_name=payload.pipeline_name,
+        pipeline_version="prep-v1",
+        config=config,
+        inverse_transform_metadata=result["inverse_metadata"],
+        qc_metrics=result["qc_metrics"],
+        status="completed",
+        created_by=user.id,
+    )
+    db.add(run)
+    db.flush()
+    event(
+        db,
+        user,
+        study,
+        "preprocessing.executed",
+        {
+            "run_id": run.id,
+            "sequence": payload.sequence,
+            "pipeline_name": payload.pipeline_name,
+            "inverse_verified": result["inverse_metadata"].get("inverse_transform_verified", False),
+        },
+    )
+    db.commit()
+    return serialize_preprocessing_run(run, db, user)
+
+
+@router.get("/studies/{ident}/preprocessing")
+def list_study_preprocessing(
+    ident: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    study = owned(db, user, Study, ident)
+    runs = db.scalars(
+        select(PreprocessingRun)
+        .where(PreprocessingRun.study_id == study.id)
+        .order_by(PreprocessingRun.created_at.desc())
+        .limit(50)
+    ).all()
+    return [serialize_preprocessing_run(r, db, user) for r in runs]
+
+
+@router.get("/preprocessing/{ident}")
+def get_preprocessing_run(
+    ident: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    run = owned(db, user, PreprocessingRun, ident)
+    return serialize_preprocessing_run(run, db, user)
+
+
+class MapMaskInput(StrictModel):
+    mask_asset_id: str
+
+
+@router.post("/preprocessing/{ident}/map-mask", status_code=201)
+def map_mask_back_to_native(
+    ident: str,
+    payload: MapMaskInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    run = owned(db, user, PreprocessingRun, ident, "evaluation.run")
+    study = db.get(Study, run.study_id)
+    mask_asset = owned(db, user, Asset, payload.mask_asset_id)
+    if mask_asset.study_id != study.id or mask_asset.status != "validated":
+        raise HTTPException(422, "Mask asset must belong to the same study and be validated")
+
+    result, native_bytes = compute_mask_inverse_mapping(mask_asset, run.inverse_transform_metadata)
+
+    native_key = (
+        f"projects/{study.project_id}/studies/{study.id}/preprocessing/native-mapped-"
+        f"{result['native_mask_sha256'][:16]}.nii.gz"
+    )
+    native_asset = db.scalar(select(Asset).where(Asset.storage_key == native_key))
+    if not native_asset:
+        storage.put(native_key, native_bytes)
+        native_asset = Asset(
+            project_id=study.project_id,
+            study_id=study.id,
+            storage_key=native_key,
+            purpose="mask",
+            sequence=run.sequence,
+            size_bytes=len(native_bytes),
+            sha256=result["native_mask_sha256"],
+            status="validated",
+            geometry=result["native_mask_geometry"],
+        )
+        db.add(native_asset)
+        db.flush()
+
+    event(
+        db,
+        user,
+        study,
+        "preprocessing.mask_mapped",
+        {
+            "run_id": run.id,
+            "source_mask_id": mask_asset.id,
+            "native_mask_id": native_asset.id,
+            "native_voxel_count": result["native_voxel_count"],
+        },
+    )
+    db.commit()
+    return {
+        "preprocessing_run_id": run.id,
+        "native_mask_asset_id": native_asset.id,
+        "native_mask_url": asset_link(native_asset, user),
+        "native_mask_sha256": native_asset.sha256,
+        "native_voxel_count": result["native_voxel_count"],
+        "geometry": result["native_mask_geometry"],
+        "inverse_verified": run.inverse_transform_metadata.get("inverse_transform_verified", True),
+    }

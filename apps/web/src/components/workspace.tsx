@@ -25,6 +25,7 @@ import {
   LoaderCircle,
   Check,
   Info,
+  Sliders,
 } from 'lucide-react';
 import {
   api,
@@ -43,6 +44,7 @@ import { useAnatomyText } from '@/lib/anatomy-text';
 import { useResearchText } from '@/lib/research-i18n';
 import { Loading, ErrorState, Badge } from './ui';
 import { LesionComponents } from './lesion-components';
+import { PreprocessingPanel } from './preprocessing-panel';
 import type { ViewerHandle, View } from './mri-viewer';
 const MriViewer = dynamic(() => import('./mri-viewer'), { ssr: false, loading: () => <Loading /> });
 const AnatomyWorkspace = dynamic(() => import('./anatomy-workspace'), {
@@ -54,15 +56,17 @@ const ReferenceMri = dynamic(() => import('./reference-mri'), {
   loading: () => <Loading />,
 });
 type SceneMode = 'mri' | 'anatomy' | 'interior';
-type Panel = 'dna' | 'trust' | 'challenge' | 'human' | 'replay';
+type Panel = 'dna' | 'trust' | 'challenge' | 'human' | 'replay' | 'preprocessing';
 function Workflow({
   manifest,
   job,
   adapter,
+  onSelectStep,
 }: {
   manifest: Manifest;
   job: Job | null;
   adapter?: string;
+  onSelectStep?: (panel: Panel) => void;
 }) {
   const { t } = useLocale();
   const r = useResearchText();
@@ -117,7 +121,16 @@ function Workflow({
   return (
     <div className="workflow">
       {steps.map(({ key, state, label }, i) => (
-        <div className={`workflow-step ${state}`} key={key}>
+        <div
+          className={`workflow-step ${state}`}
+          key={key}
+          style={key === 'preprocessing' && onSelectStep ? { cursor: 'pointer' } : undefined}
+          onClick={
+            key === 'preprocessing' && onSelectStep
+              ? () => onSelectStep('preprocessing')
+              : undefined
+          }
+        >
           <span className="step-number">
             {state === 'done' ? <Check size={15} /> : state === 'failed' ? <X size={15} /> : i + 1}
           </span>
@@ -396,6 +409,7 @@ export default function Workspace({
     ['challenge', FlaskConical, t('challenge')],
     ['human', UserRoundCheck, t('human')],
     ['replay', History, t('replay')],
+    ['preprocessing', Sliders, r('preprocessingPipeline')],
   ] as const;
   return (
     <div className="workspace">
@@ -451,6 +465,7 @@ export default function Workspace({
         manifest={m}
         job={activeJob}
         adapter={models.data?.find((model) => model.id === activeJob?.model_version_id)?.adapter}
+        onSelectStep={(p) => setPanel(p)}
       />
       {viewerMode === 'mri' && (
         <section className="panel inference-controls">
@@ -770,7 +785,8 @@ export default function Workspace({
               <div className="panel-title">
                 <h2>{t('evidence')}</h2>
                 <Badge>
-                  {String(panels.findIndex((p) => p[0] === panel) + 1).padStart(2, '0')} / 05
+                  {String(panels.findIndex((p) => p[0] === panel) + 1).padStart(2, '0')} /{' '}
+                  {String(panels.length).padStart(2, '0')}
                 </Badge>
               </div>
               <div className="evidence-tabs" role="tablist">
@@ -802,7 +818,9 @@ export default function Workspace({
                       ? t('dnaDesc')
                       : panel === 'replay'
                         ? t('replayDesc')
-                        : t('research')}
+                        : panel === 'preprocessing'
+                          ? r('preprocessingHelp')
+                          : t('research')}
                   </p>
                 </div>
               </div>
@@ -911,6 +929,14 @@ export default function Workspace({
                   </button>
                   <p className="small amber-text">{t('previewOnly')}</p>
                 </div>
+              )}
+              {panel === 'preprocessing' && (
+                <PreprocessingPanel
+                  manifest={m}
+                  onPreviewVolume={(url, label) => {
+                    setPreview({ url, label, sequence: activeSeq });
+                  }}
+                />
               )}
             </aside>
           </>

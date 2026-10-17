@@ -381,4 +381,3 @@ def list_snapshots(
             }
         )
     return result
-

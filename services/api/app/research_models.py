@@ -325,3 +325,36 @@ class ExperimentRun(TenantIdentity, Base):
         CheckConstraint("split in ('val', 'test')", name="ck_experiment_run_split"),
     )
 
+
+class PreprocessingRun(TenantIdentity, Base):
+    __tablename__ = "preprocessing_runs"
+    study_id: Mapped[str] = mapped_column(String(36))
+    sequence: Mapped[str] = mapped_column(String(8))
+    input_asset_id: Mapped[str] = mapped_column(String(36))
+    output_asset_id: Mapped[str] = mapped_column(String(36))
+    mask_asset_id: Mapped[str | None] = mapped_column(String(36))
+    pipeline_name: Mapped[str] = mapped_column(String(80))
+    pipeline_version: Mapped[str] = mapped_column(String(24), default="prep-v1")
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    inverse_transform_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    qc_metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="completed")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "study_id", "input_asset_id"],
+            ["storage_assets.project_id", "storage_assets.study_id", "storage_assets.id"],
+            name="fk_prep_input_asset",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "study_id", "output_asset_id"],
+            ["storage_assets.project_id", "storage_assets.study_id", "storage_assets.id"],
+            name="fk_prep_output_asset",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "study_id"],
+            ["studies.project_id", "studies.id"],
+            name="fk_prep_study",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_prep_run_project_id"),
+    )

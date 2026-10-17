@@ -116,6 +116,56 @@ export type Timeline = {
   detail: Record<string, unknown>;
   created_at: string;
 };
+export type PreprocessingRun = {
+  id: string;
+  project_id: string;
+  study_id: string;
+  sequence: string;
+  pipeline_name: string;
+  pipeline_version: string;
+  config: {
+    resample?: boolean;
+    target_spacing?: number[];
+    skull_strip?: boolean;
+    intensity_norm?: string;
+  };
+  inverse_transform_metadata: {
+    pipeline_version: string;
+    native_shape: number[];
+    native_spacing: number[];
+    native_affine: number[][];
+    preprocessed_shape: number[];
+    preprocessed_spacing: number[];
+    preprocessed_affine: number[][];
+    zoom_factors: number[];
+    inverse_zoom_factors: number[];
+    forward_matrix_voxel: number[][];
+    inverse_matrix_voxel: number[][];
+    roundtrip_max_corner_error_mm: number;
+    inverse_transform_verified: boolean;
+  };
+  qc_metrics: {
+    pipeline_version: string;
+    config: Record<string, unknown>;
+    native_stats: { min: number; max: number; mean: number; std: number };
+    preprocessed_stats: { min: number; max: number; mean: number; std: number };
+    brain_mask_voxels: number | null;
+    brain_volume_ml: number | null;
+    roundtrip_corner_error_mm: number;
+    verified_inverse_ready?: boolean;
+  };
+  status: string;
+  created_by: string;
+  created_at: string;
+  input_asset_id: string;
+  output_asset_id: string;
+  mask_asset_id: string | null;
+  input_url: string | null;
+  output_url: string | null;
+  mask_url: string | null;
+  output_sha256: string | null;
+  mask_sha256: string | null;
+};
 export class ApiError extends Error {
   constructor(
     public status: number,

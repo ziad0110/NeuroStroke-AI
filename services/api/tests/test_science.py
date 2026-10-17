@@ -5,7 +5,7 @@ import pytest
 from app.db import SessionLocal
 from app.imaging import gzip_image, synthetic_fixture
 from app.models import Membership, User
-from app.scientific import agreement, shape_profile
+from app.scientific import agreement, map_mask_to_native, preprocess_volume, shape_profile
 from app.security import token
 from test_integration_contract import wait_job
 
@@ -309,3 +309,83 @@ def test_experiments_and_batch_benchmark_runs(signed):
     assert test_run_fail.status_code == 422
 
 
+def test_preprocessing_pipeline_and_inverse_transform(signed):
+    # 1. Direct algorithm verification
+    raw_vol = np.zeros((32, 32, 16), dtype=np.float32)
+    raw_vol[8:24, 8:24, 4:12] = 120.0
+    raw_aff = np.diag([2.0, 2.0, 3.0, 1.0])
+    raw_aff[0, 3] = -30.0
+    raw_aff[1, 3] = -30.0
+    raw_aff[2, 3] = 5.0
+
+    config = {
+        "resample": True,
+        "target_spacing": [1.0, 1.0, 1.0],
+        "skull_strip": True,
+        "intensity_norm": "z_score",
+    }
+    norm, prep_aff, mask, inv_meta, qc = preprocess_volume(raw_vol, raw_aff, config)
+    assert norm.shape == tuple(inv_meta["preprocessed_shape"])
+    assert inv_meta["roundtrip_max_corner_error_mm"] < 1e-4
+    assert inv_meta["inverse_transform_verified"] is True
+    assert mask is not None
+    assert qc["brain_mask_voxels"] > 0
+
+    # 2. Test mapping a synthetic mask back to native space
+    prep_synthetic_mask = np.zeros(norm.shape, dtype=np.uint8)
+    prep_synthetic_mask[20:30, 20:30, 10:15] = 1
+    native_mapped = map_mask_to_native(prep_synthetic_mask, inv_meta)
+    assert native_mapped.shape == raw_vol.shape
+    assert np.all(np.isin(native_mapped, [0, 1]))
+    assert native_mapped.sum() > 0
+
+    # 3. Full API endpoint test
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
+    run_res = signed.post(
+        f"/api/v1/studies/{study['id']}/preprocessing",
+        json={
+            "sequence": "DWI",
+            "pipeline_name": "Standard DWI Isotropic Resample & Extraction",
+            "resample": True,
+            "target_spacing": [1.0, 1.0, 1.0],
+            "skull_strip": True,
+            "intensity_norm": "z_score",
+        },
+    )
+    assert run_res.status_code == 201, run_res.text
+    run_data = run_res.json()
+    assert run_data["study_id"] == study["id"]
+    assert run_data["sequence"] == "DWI"
+    assert run_data["status"] == "completed"
+    assert run_data["output_asset_id"] is not None
+    assert run_data["mask_asset_id"] is not None
+    assert run_data["inverse_transform_metadata"]["inverse_transform_verified"] is True
+    assert run_data["inverse_transform_metadata"]["roundtrip_max_corner_error_mm"] < 1e-4
+    assert run_data["qc_metrics"]["brain_mask_voxels"] > 0
+
+    # 4. List study preprocessing runs
+    list_res = signed.get(f"/api/v1/studies/{study['id']}/preprocessing")
+    assert list_res.status_code == 200
+    assert len(list_res.json()) >= 1
+    assert any(r["id"] == run_data["id"] for r in list_res.json())
+
+    # 5. Detail endpoint
+    detail_res = signed.get(f"/api/v1/preprocessing/{run_data['id']}")
+    assert detail_res.status_code == 200
+    assert detail_res.json()["id"] == run_data["id"]
+    assert detail_res.json()["output_url"] is not None
+
+    # 6. Inverse map mask endpoint using the brain mask
+    map_res = signed.post(
+        f"/api/v1/preprocessing/{run_data['id']}/map-mask",
+        json={"mask_asset_id": run_data["mask_asset_id"]},
+    )
+    assert map_res.status_code == 201, map_res.text
+    mapped_data = map_res.json()
+    assert mapped_data["native_mask_asset_id"] is not None
+    assert mapped_data["native_voxel_count"] > 0
+    assert mapped_data["inverse_verified"] is True
