@@ -531,9 +531,7 @@ def test_temporal_lesion_evolution(signed):
     assert metrics["evolution_trajectory"] in {"expansion", "contraction", "stable"}
 
     # 5. List analyses
-    list_res = signed.get(
-        "/api/v1/temporal-analyses", params={"subject_id": t1_study["subject_id"]}
-    )
+    list_res = signed.get("/api/v1/temporal-analyses", params={"subject_id": t1_study["subject_id"]})
     assert list_res.status_code == 200
     assert any(a["id"] == analysis["id"] for a in list_res.json())
 
@@ -541,4 +539,3 @@ def test_temporal_lesion_evolution(signed):
     get_res = signed.get(f"/api/v1/temporal-analyses/{analysis['id']}")
     assert get_res.status_code == 200
     assert get_res.json()["id"] == analysis["id"]
-

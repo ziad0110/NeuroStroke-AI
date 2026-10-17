@@ -729,11 +729,7 @@ def compute_temporal_evolution(
     v2_ml = round(v2_voxels * voxel_ml, 3)
     delta_v_ml = round(v2_ml - v1_ml, 3)
 
-    pct_change = (
-        round(((v2_ml - v1_ml) / v1_ml) * 100.0, 2)
-        if v1_ml > 0
-        else (0.0 if v2_ml == 0 else 100.0)
-    )
+    pct_change = round(((v2_ml - v1_ml) / v1_ml) * 100.0, 2) if v1_ml > 0 else (0.0 if v2_ml == 0 else 100.0)
 
     core = m1 & m2
     core_voxels = int(np.sum(core))
@@ -750,17 +746,11 @@ def compute_temporal_evolution(
     intersection = core_voxels
     union = int(np.sum(m1 | m2))
     dice = (
-        round(float(2.0 * intersection / (v1_voxels + v2_voxels)), 4)
-        if (v1_voxels + v2_voxels) > 0
-        else 1.0
+        round(float(2.0 * intersection / (v1_voxels + v2_voxels)), 4) if (v1_voxels + v2_voxels) > 0 else 1.0
     )
     jaccard = round(float(intersection / union), 4) if union > 0 else 1.0
 
-    days = (
-        float(time_interval_days)
-        if time_interval_days is not None and time_interval_days > 0
-        else None
-    )
+    days = float(time_interval_days) if time_interval_days is not None and time_interval_days > 0 else None
     growth_rate = round(float(delta_v_ml / days), 3) if days is not None else None
 
     if delta_v_ml > 0.5:
@@ -798,4 +788,3 @@ def compute_temporal_evolution(
     }
 
     return evolution_map, metrics
-

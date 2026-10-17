@@ -276,11 +276,7 @@ def main():
         import traceback
 
         sys.stderr.write(traceback.format_exc())
-        print(
-            json.dumps(
-                {"error": "Scientific computation failed validation or exceeded resource limits"}
-            )
-        )
+        print(json.dumps({"error": "Scientific computation failed validation or exceeded resource limits"}))
         return 1
 
 

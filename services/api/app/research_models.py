@@ -437,4 +437,3 @@ class TemporalAnalysis(TenantIdentity, Base):
         UniqueConstraint("project_id", "id", name="uq_temporal_analysis_project_id"),
         CheckConstraint("status in ('completed', 'failed', 'processing')", name="ck_temporal_status"),
     )
-

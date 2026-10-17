@@ -1318,9 +1318,7 @@ def create_temporal_analysis(
     )
 
     clean_name = payload.name.replace(" ", "_")
-    evo_storage_key = (
-        f"{t2_study.project_id}/{t2_study.id}/evolution/{clean_name}_{t2_study.id[:8]}.nii.gz"
-    )
+    evo_storage_key = f"{t2_study.project_id}/{t2_study.id}/evolution/{clean_name}_{t2_study.id[:8]}.nii.gz"
     storage.put(evo_storage_key, evo_map_bytes)
 
     evo_asset = Asset(
@@ -1466,4 +1464,3 @@ def list_subject_studies(
             }
         )
     return out
-

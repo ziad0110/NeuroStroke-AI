@@ -311,4 +311,3 @@ def compute_temporal_evolution(t1_asset, t2_asset, time_interval_days=None):
         payload = json.loads((folder / "result.json").read_text(encoding="utf-8"))
         map_bytes = (folder / "evolution_map.nii.gz").read_bytes()
         return payload, map_bytes
-

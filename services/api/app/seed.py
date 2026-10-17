@@ -122,9 +122,7 @@ def seed_fixture_model(db, project):
 
 
 def seed_followup_study(db, project):
-    if db.scalar(
-        select(Study.id).where(Study.project_id == project.id, Study.study_code == "SYN-002")
-    ):
+    if db.scalar(select(Study.id).where(Study.project_id == project.id, Study.study_code == "SYN-002")):
         return
     import nibabel as nib
     from scipy.ndimage import binary_dilation
@@ -198,4 +196,3 @@ def seed_followup_study(db, project):
         )
     )
     db.commit()
-
