@@ -4,7 +4,9 @@ test('anatomical reference renders and remains separate from study evidence', as
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.request.post('/api/v1/auth/demo');
-  const studies = await (await page.request.get('/api/v1/studies')).json();
+  const { items: studies } = await (
+    await page.request.get('/api/v1/study-library?q=SYN-001')
+  ).json();
   const study = studies.find((s: { is_demo: boolean }) => s.is_demo);
   const manifestUrl = `/api/v1/studies/${study.id}/viewer-manifest`;
   const before = await (await page.request.get(manifestUrl)).json();
@@ -81,7 +83,9 @@ test('mesh failure is explicit and retry loads the same reference', async ({ pag
     page.getByRole('heading', { name: 'Sign in to your research workspace', exact: true }),
   ).toBeVisible();
   await page.request.post('/api/v1/auth/demo');
-  const studies = await (await page.request.get('/api/v1/studies')).json();
+  const { items: studies } = await (
+    await page.request.get('/api/v1/study-library?q=SYN-001')
+  ).json();
   const study = studies.find((s: { is_demo: boolean }) => s.is_demo);
   await page.route('**/anatomy/brain-surface-*.ply', (route) => route.abort());
   await page.goto(`/workspace/${study.id}/3d`);

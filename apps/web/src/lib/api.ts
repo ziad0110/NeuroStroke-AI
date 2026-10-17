@@ -11,6 +11,7 @@ export type Study = {
 export type Account = {
   id: string;
   display_name: string;
+  has_password: boolean;
   projects: { id: string; name: string; role: string }[];
 };
 export type Model = {
@@ -21,6 +22,13 @@ export type Model = {
   adapter: string;
   required_sequences: string[];
   weights_available: boolean;
+  status: 'draft' | 'ready' | 'disabled';
+  weights_sha256: string | null;
+  weights_bytes: number;
+  source_revision: string | null;
+  profile: Record<string, unknown>;
+  environment: Record<string, string>;
+  is_demo: boolean;
 };
 export type Geometry = {
   shape: number[];
@@ -33,11 +41,29 @@ export type Manifest = {
   study: Study;
   aligned: boolean;
   volumes: { sequence: string; url: string; geometry: Geometry }[];
-  mask: { url: string; source: string } | null;
+  mask: { id: string; url: string; source: string } | null;
+  prediction: {
+    id: string;
+    source: string;
+    mask_asset_id: string | null;
+    provenance: Record<string, unknown>;
+  } | null;
+  annotation_version: {
+    id: string;
+    annotation_id: string;
+    number: number;
+    status: string;
+    method: string;
+    author_id: string;
+  } | null;
+  workflow: { saved_report_count: number };
+  probability: { url: string; semantics: string } | null;
+  readiness: Readiness;
   measurement: {
     pipeline_version: string;
     source: string;
     mask_sha256: string;
+    mask_asset_id: string;
     voxel_count: number;
     volume_ml: number;
     components: number;
@@ -45,7 +71,12 @@ export type Manifest = {
     centroid_world_mm: number[] | null;
     slice_distribution_axial_voxel_axis_2: number[];
   } | null;
-  trustmap: { available: boolean; reason: string };
+  trustmap: {
+    available: boolean;
+    reason: string;
+    method?: string | null;
+    limitations?: string | null;
+  };
   warnings: string[];
 };
 export type Job = {
@@ -54,6 +85,30 @@ export type Job = {
   status_message?: string;
   error_code?: string;
   is_demo: boolean;
+  model_version_id: string;
+  model_name: string;
+  model_version: string;
+  prediction_id: string | null;
+  attempts: number;
+  created_at: string;
+};
+export type Readiness = {
+  file_validation: string;
+  model_ready: boolean;
+  aligned: boolean;
+  reasons: string[];
+  missing_sequences: string[];
+  required_sequences: string[];
+  acquisition_quality_verified: false;
+};
+export type Prediction = {
+  id: string;
+  source: string;
+  mask_asset_id: string | null;
+  probability_asset_id: string | null;
+  provenance: Record<string, unknown>;
+  inference_job_id: string;
+  created_at: string;
 };
 export type Timeline = {
   id: string;
@@ -104,7 +159,10 @@ export function downloadEvidence(
     geometry: manifest.volumes.map((v) => ({ sequence: v.sequence, geometry: v.geometry })),
     measurement: manifest.measurement,
     trustmap: manifest.trustmap,
-    ai_prediction: null,
+    ai_prediction: manifest.prediction?.source === 'model_output' ? manifest.prediction : null,
+    selected_prediction: manifest.prediction,
+    selected_mask: manifest.mask ? { id: manifest.mask.id, source: manifest.mask.source } : null,
+    annotation_version: manifest.annotation_version,
     perturbation_preview: preview,
   };
   const url = URL.createObjectURL(
@@ -115,4 +173,33 @@ export function downloadEvidence(
   a.download = `${manifest.study.study_code}-evidence.json`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export function uploadWithProgress(path: string, file: File, onProgress: (value: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/v1${path}`);
+    xhr.withCredentials = true;
+    xhr.responseType = 'json';
+    xhr.timeout = 120_000;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onerror = () => reject(new Error('Upload connection failed'));
+    xhr.ontimeout = () =>
+      reject(new Error('Upload timed out; reload study details before retrying'));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else
+        reject(
+          new ApiError(
+            xhr.status,
+            typeof xhr.response?.detail === 'string' ? xhr.response.detail : 'Upload failed',
+          ),
+        );
+    };
+    const body = new FormData();
+    body.set('file', file);
+    xhr.send(body);
+  });
 }

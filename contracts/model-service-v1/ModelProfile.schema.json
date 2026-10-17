@@ -1,0 +1,117 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "required_sequences": {
+      "items": {
+        "enum": [
+          "DWI",
+          "ADC",
+          "FLAIR"
+        ],
+        "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Required Sequences",
+      "type": "array"
+    },
+    "input_array_order": {
+      "const": "ijk",
+      "default": "ijk",
+      "title": "Input Array Order",
+      "type": "string"
+    },
+    "spatial_units": {
+      "const": "mm",
+      "default": "mm",
+      "title": "Spatial Units",
+      "type": "string"
+    },
+    "output_grid": {
+      "const": "source",
+      "default": "source",
+      "title": "Output Grid",
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Labels",
+      "type": "object"
+    },
+    "preprocessing_owner": {
+      "default": "service",
+      "enum": [
+        "service",
+        "none"
+      ],
+      "title": "Preprocessing Owner",
+      "type": "string"
+    },
+    "preprocessing_recipe": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Preprocessing Recipe",
+      "type": "string"
+    },
+    "postprocessing_recipe": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Postprocessing Recipe",
+      "type": "string"
+    },
+    "probability_semantics": {
+      "anyOf": [
+        {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Probability Semantics"
+    },
+    "uncertainty_method": {
+      "anyOf": [
+        {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Uncertainty Method"
+    },
+    "calibration_limitations": {
+      "anyOf": [
+        {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Calibration Limitations"
+    }
+  },
+  "required": [
+    "required_sequences",
+    "preprocessing_recipe",
+    "postprocessing_recipe"
+  ],
+  "title": "ModelProfile",
+  "type": "object"
+}

@@ -73,7 +73,9 @@ test('synthetic study can be explored, compared, exported and switched to RTL', 
   expect(JSON.parse(evidence).perturbation_preview.seed).toBe(42);
   await page.getByRole('button', { name: 'Run demo pipeline', exact: true }).click();
   await expect(
-    page.getByText('Dry run complete. No AI result was produced.', { exact: true }),
+    page
+      .locator('p[role="status"]')
+      .filter({ hasText: 'Dry run complete. No AI result was produced.' }),
   ).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: 'Toggle language', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -95,13 +97,13 @@ test('unauthenticated views, upload rejection and navigation are honest', async 
   await page.goto('/studies/new');
   await page.getByRole('textbox', { name: 'Study code', exact: true }).fill(`TEST-${Date.now()}`);
   await page.getByRole('textbox', { name: 'Subject code', exact: true }).fill('PHANTOM-TEST');
-  await page.locator('input[type=file]').setInputFiles({
+  await page.getByLabel('DWI NIfTI', { exact: true }).setInputFiles({
     name: 'invalid.nii',
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('not nifti'),
   });
   await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Validate & register', exact: true }).click();
+  await page.getByRole('button', { name: 'Upload selected sequences', exact: true }).click();
   await expect(page.locator('main [role=alert]')).toContainText('NIfTI');
   for (const path of [
     '/datasets',
@@ -116,7 +118,7 @@ test('unauthenticated views, upload rejection and navigation are honest', async 
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading').first()).toBeVisible();
-    await expect(page.locator('main')).not.toContainText('404');
+    await expect(page.getByRole('heading', { name: '404', exact: true })).toHaveCount(0);
   }
   await page.goto('/admin');
   await expect(page.locator('main [role=alert]')).toContainText('Access restricted');

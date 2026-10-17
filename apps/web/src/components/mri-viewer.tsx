@@ -1,11 +1,13 @@
 'use client';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Niivue } from '@niivue/niivue';
-import type { Manifest } from '@/lib/api';
+import { api, type Manifest } from '@/lib/api';
 import { useLocale } from '@/lib/i18n';
+import { useResearchText } from '@/lib/research-i18n';
 import { LoaderCircle, AlertCircle } from 'lucide-react';
 export type View = 'axial' | 'sagittal' | 'coronal' | 'multi' | 'render';
 export type ViewerHandle = {
+  focus: (worldMm: number[]) => void;
   zoom: (factor: number) => void;
   reset: () => void;
   step: (delta: number) => void;
@@ -16,16 +18,19 @@ type Props = {
   sequence: string;
   view: View;
   mask: boolean;
+  probability?: boolean;
   opacity: number;
   color: string;
   compare: boolean;
   split: number;
+  onRetry: () => void;
 };
 export default forwardRef<ViewerHandle, Props>(function MriViewer(
-  { manifest, sequence, view, mask, opacity, color, compare, split },
+  { manifest, sequence, view, mask, probability = false, opacity, color, compare, split, onRetry },
   ref,
 ) {
   const { t } = useLocale();
+  const r = useResearchText();
   const canvas = useRef<HTMLCanvasElement>(null);
   const original = useRef<HTMLCanvasElement>(null);
   const instance = useRef<Niivue | null>(null);
@@ -36,10 +41,19 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
   const [error, setError] = useState(false);
   const [generation, setGeneration] = useState(0);
   const volume = manifest.volumes.find((v) => v.sequence === sequence);
+  const volumeUrl = volume?.url;
   const maskUrl = manifest.aligned ? manifest.mask?.url : undefined;
+  const lifecycle = `${volumeUrl}|${maskUrl}|${sequence}|${manifest.study.id}|${manifest.study.is_demo}|${manifest.prediction?.id}|${manifest.mask?.id}`;
   useImperativeHandle(
     ref,
     () => ({
+      focus(worldMm) {
+        const nv = instance.current;
+        if (nv && worldMm.length === 3) {
+          nv.scene.crosshairPos = nv.mm2frac([worldMm[0], worldMm[1], worldMm[2]]);
+          nv.drawScene();
+        }
+      },
       zoom(factor) {
         zoom.current = Math.max(0.5, Math.min(4, zoom.current * factor));
         if (view === 'render') instance.current?.setScale(zoom.current);
@@ -82,23 +96,45 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
   );
   useEffect(() => {
     let disposed = false;
+    let pending = true;
     let nv: Niivue | undefined;
     let clean: Niivue | undefined;
+    function release() {
+      for (const viewer of [nv, clean]) {
+        viewer?.cleanup();
+        viewer?.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    }
     // Changing an image starts a new WebGL resource lifecycle.
     setLoading(true);
     setError(false);
     async function load() {
-      if (!canvas.current || !original.current || !volume) return;
+      if (!canvas.current || !original.current || !volumeUrl) {
+        pending = false;
+        return;
+      }
       try {
-        const { Niivue, SLICE_TYPE } = await import('@niivue/niivue');
+        const query = manifest.prediction?.id
+          ? `?prediction_id=${manifest.prediction.id}`
+          : manifest.mask?.id
+            ? `?mask_asset_id=${manifest.mask.id}`
+            : '';
+        const [{ Niivue, SLICE_TYPE }, fresh] = await Promise.all([
+          import('@niivue/niivue'),
+          api<Manifest>(`/studies/${manifest.study.id}/viewer-manifest${query}`),
+        ]);
         if (disposed) return;
+        const currentVolume = fresh.volumes.find((v) => v.sequence === sequence);
+        if (!currentVolume) throw new Error('Registered volume is no longer available');
+        const currentMask = fresh.aligned ? fresh.mask?.url : undefined;
+        const currentProbability = fresh.aligned ? fresh.probability?.url : undefined;
         const options = {
           backColor: [0.015, 0.023, 0.035, 1] as [number, number, number, number],
           show3Dcrosshair: true,
           isRadiologicalConvention: true,
           crosshairWidth: 0.6,
           textHeight: 0.025,
-          showColorbar: false,
+          isColorbar: false,
           loadingText: 'Loading NIfTI…',
           isOrientCube: true,
           dragAndDropEnabled: false,
@@ -109,16 +145,16 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
         await clean.attachToCanvas(original.current!);
         const images = [
           {
-            url: volume!.url,
+            url: currentVolume.url,
             name: `${sequence}.nii.gz`,
             colormap: 'gray',
             ...(manifest.study.is_demo ? { cal_min: 0, cal_max: 220 } : {}),
           },
-          ...(maskUrl
+          ...(currentMask
             ? [
                 {
-                  url: maskUrl,
-                  name: 'synthetic-mask.nii.gz',
+                  url: currentMask,
+                  name: 'versioned-mask.nii.gz',
                   colormap: 'warm',
                   opacity: 0.65,
                   cal_min: 0,
@@ -126,11 +162,21 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
                 },
               ]
             : []),
+          ...(currentProbability
+            ? [
+                {
+                  url: currentProbability,
+                  name: 'documented-probability.nii.gz',
+                  colormap: 'hot',
+                  cal_min: 0,
+                  cal_max: 1,
+                  opacity: 0,
+                },
+              ]
+            : []),
         ];
         await Promise.all([nv.loadVolumes(images), clean.loadVolumes([images[0]])]);
         if (disposed) {
-          nv.cleanup();
-          clean.cleanup();
           return;
         }
         instance.current = nv;
@@ -146,6 +192,9 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
           setError(true);
           setLoading(false);
         }
+      } finally {
+        pending = false;
+        if (disposed) release();
       }
     }
     void load();
@@ -153,10 +202,18 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
       disposed = true;
       instance.current = null;
       originalInstance.current = null;
-      nv?.cleanup();
-      clean?.cleanup();
+      baseline.current = null;
+      if (!pending) release();
     };
-  }, [volume, maskUrl, sequence, manifest.study.is_demo]);
+  }, [
+    volumeUrl,
+    maskUrl,
+    sequence,
+    manifest.study.is_demo,
+    manifest.study.id,
+    manifest.mask?.id,
+    manifest.prediction?.id,
+  ]);
   useEffect(() => {
     const nv = instance.current;
     const clean = originalInstance.current;
@@ -165,12 +222,13 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
     nv.setSliceType(slice);
     clean.setSliceType(slice);
     if (nv.volumes[1]) {
-      nv.setOpacity(1, mask ? opacity : 0);
+      nv.setOpacity(1, mask && !probability ? opacity : 0);
       nv.setColormap(nv.volumes[1].id, color);
     }
+    if (nv.volumes[2]) nv.setOpacity(2, probability ? opacity : 0);
     nv.drawScene();
     clean.drawScene();
-  }, [view, mask, opacity, color, generation]);
+  }, [view, mask, probability, opacity, color, generation]);
   return (
     <div
       className="mri-canvas-wrap"
@@ -179,7 +237,12 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
       data-ready={!loading && !error}
       aria-busy={loading}
     >
-      <canvas ref={canvas} aria-label={`${sequence} NIfTI interactive volume`} tabIndex={0} />
+      <canvas
+        key={lifecycle}
+        ref={canvas}
+        aria-label={`${sequence} NIfTI interactive volume`}
+        tabIndex={0}
+      />
       <div
         className="original-layer"
         style={{
@@ -187,7 +250,7 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
           visibility: compare ? 'visible' : 'hidden',
         }}
       >
-        <canvas ref={original} aria-label="Unmodified original comparison" />
+        <canvas key={lifecycle} ref={original} aria-label="Unmodified original comparison" />
       </div>
       {compare && (
         <>
@@ -206,6 +269,9 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
         <div className="viewer-state" role="alert">
           <AlertCircle />
           {t('viewerError')}
+          <button className="button" onClick={onRetry}>
+            {r('refreshFiles')}
+          </button>
         </div>
       )}
       <div className="volume-caption">

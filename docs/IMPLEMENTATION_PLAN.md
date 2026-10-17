@@ -1,6 +1,6 @@
 # Implementation plan
 
-The 2026-10-17 [readiness audit](READINESS_AUDIT.md) expands the remaining work into 24 open items with evidence, dependencies and acceptance criteria. Prepare and test the integration path using explicitly synthetic fixtures while training continues; team-specific preprocessing and final model acceptance still require the team's contract and artifacts.
+The 2026-10-17 [readiness audit](READINESS_AUDIT.md) expands the remaining work into 24 tracked acceptance items with evidence, dependencies and acceptance criteria. Prepare and test the integration path using explicitly synthetic fixtures while training continues; team-specific preprocessing and final model acceptance still require the team's contract and artifacts.
 
 ## 0 — inspect and establish
 
@@ -21,3 +21,7 @@ Human × AI editing with immutable versions, draft/review/decisions, role polici
 ## 4 — advanced products
 
 Improved 3D lesion geometry, validated atlases, documented/calibrated uncertainty → TrustMap, richer NeuroReplay, longitudinal comparison only after registration, bilingual PDF templates and hardening. Only actual recorded operations enter the timeline.
+
+## Current research checkpoint ? 2026-10-17
+
+The registry/HTTP contract/private outputs/durable jobs, isolated ingestion, multi-sequence upload, dataset snapshots, mask authoring/review, comparison/evaluation, bilingual PDF history and project/session controls are implemented and tested as recorded in PROGRESS.md. Real stack execution remains an acceptance gate. Next independent work is persisted challenge variants, snapshot experiment orchestration and explicit preprocessing-run records; final model acceptance still needs the team service and validation package.

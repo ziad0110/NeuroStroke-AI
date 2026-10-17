@@ -1,35 +1,80 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ArrowUpRight, Search, ScanLine, Plus, Files } from 'lucide-react';
-import { type Study } from '@/lib/api';
+import { ArrowUpRight, ScanLine, Plus, Files } from 'lucide-react';
+import { type Study, type Account } from '@/lib/api';
 import { useLocale } from '@/lib/i18n';
-import { Badge } from './ui';
-export function StudyTable({ studies }: { studies: Study[] }) {
-  const { t, locale } = useLocale();
-  const [filter, setFilter] = useState('');
-  const filtered = studies.filter((s) =>
-    `${s.study_code} ${s.subject_code}`.toLowerCase().includes(filter.toLowerCase()),
+import { useProject } from '@/lib/project-context';
+import { useResource } from '@/lib/use-resource';
+import { useResearchText } from '@/lib/research-i18n';
+import type { StudyPage } from './study-picker';
+import { Badge, Loading, ErrorState } from './ui';
+export function StudyLibrary({ account }: { account: Account }) {
+  const { projectId } = useProject(account);
+  return <PagedStudies key={projectId} projectId={projectId} />;
+}
+function PagedStudies({ projectId }: { projectId: string }) {
+  const r = useResearchText();
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const list = useResource<StudyPage>(
+    projectId
+      ? `/study-library?project_id=${projectId}&q=${encodeURIComponent(query)}&offset=${page * 30}&limit=30`
+      : '',
   );
+  return (
+    <>
+      <label className="library-search">
+        {r('searchStudies')}
+        <input
+          aria-label={r('searchStudies')}
+          value={query}
+          maxLength={80}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(0);
+          }}
+        />
+      </label>
+      {list.loading ? (
+        <Loading />
+      ) : list.error ? (
+        <ErrorState error={list.error} retry={list.reload} />
+      ) : (
+        <StudyTable studies={list.data?.items ?? []} total={list.data?.total ?? 0} />
+      )}
+      <div className="row wrap pagination">
+        <span>
+          {r('total')}: {list.data?.total ?? 0}
+        </span>
+        <button className="button" disabled={!page} onClick={() => setPage((n) => n - 1)}>
+          {r('previous')}
+        </button>
+        <span>{page + 1}</span>
+        <button
+          className="button"
+          disabled={(page + 1) * 30 >= (list.data?.total ?? 0)}
+          onClick={() => setPage((n) => n + 1)}
+        >
+          {r('next')}
+        </button>
+      </div>
+    </>
+  );
+}
+export function StudyTable({ studies, total }: { studies: Study[]; total?: number }) {
+  const { t, locale } = useLocale();
+  const r = useResearchText();
   return (
     <section className="panel studies-panel">
       <div className="panel-title">
         <div className="row">
           <Files size={18} />
           <h2>{t('recent')}</h2>
-          <Badge>{studies.length}</Badge>
+          <Badge>{total ?? studies.length}</Badge>
         </div>
-        <label className="search-field">
-          <Search size={16} />
-          <input
-            aria-label={t('search')}
-            placeholder={t('search')}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </label>
       </div>
-      {!filtered.length ? (
+      {!studies.length ? (
         <div className="state">
           <ScanLine />
           <h2>{studies.length ? t('noResults') : t('noStudies')}</h2>
@@ -52,7 +97,7 @@ export function StudyTable({ studies }: { studies: Study[] }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((s) => (
+              {studies.map((s) => (
                 <tr key={s.id}>
                   <td>
                     <Link className="study-code" href={`/studies/${s.id}`}>
@@ -74,8 +119,12 @@ export function StudyTable({ studies }: { studies: Study[] }) {
                     </div>
                   </td>
                   <td>
-                    <Badge tone={s.qc_status === 'passed' ? 'teal' : 'neutral'}>
-                      {s.qc_status === 'passed' ? t('ready') : t('pending')}
+                    <Badge
+                      tone={['passed', 'file_valid'].includes(s.qc_status) ? 'teal' : 'neutral'}
+                    >
+                      {['passed', 'file_valid'].includes(s.qc_status)
+                        ? r('fileValid')
+                        : t('pending')}
                     </Badge>
                   </td>
                   <td className="muted">

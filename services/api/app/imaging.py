@@ -49,6 +49,8 @@ def validate_nifti(content: bytes):
         "orientation": "".join(nib.aff2axcodes(affine)),
         "units": "mm",
         "sha256_input": hashlib.sha256(content).hexdigest(),
+        "sha256_decompressed": hashlib.sha256(content).hexdigest(),
+        "input_dtype": str(img.get_data_dtype()),
     }
     if img.header.get_xyzt_units()[0] != "mm":
         raise ValueError("Spatial units must explicitly be millimetres")

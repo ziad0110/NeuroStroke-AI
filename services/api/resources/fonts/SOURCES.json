@@ -1,0 +1,16 @@
+﻿[
+    {
+        "commit":  "8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5",
+        "sha256":  "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+        "name":  "NotoSansArabic.ttf",
+        "source":  "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf",
+        "license":  "notosansarabic-OFL.txt"
+    },
+    {
+        "commit":  "8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5",
+        "sha256":  "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+        "name":  "NotoSans.ttf",
+        "source":  "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf",
+        "license":  "notosans-OFL.txt"
+    }
+]

@@ -1,29 +1,33 @@
 import hashlib
 import logging
+import json
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import UTC
-from threading import Lock
+from threading import Lock, Event, Thread
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import engine, get_db
-from .imaging import gzip_image, validate_nifti
-from .jobs import dispatch
+from .ingestion import isolated_validation
+from .jobs import local_dispatch_loop
+from .research_core import asset_link, readiness, measurement_for, subject_for
+from .security import authorize
+from .contracts import same_grid
 from .limits import RequestSizeLimit
 from .models import (
     Asset,
     Audit,
     Job,
-    Measurement,
     Membership,
     ModelVersion,
     Prediction,
@@ -35,8 +39,16 @@ from .models import (
 )
 from .security import current_user, decode, membership, passwords, token
 from .storage import storage
+from .rate_control import consume
+from .uploads import status as upload_status
 
 logger = logging.getLogger("neurostroke")
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 cfg = settings()
 
 
@@ -47,7 +59,15 @@ async def lifespan(app):
         from .seed import seed_demo
 
         seed_demo()
+    stop = Event()
+    dispatcher = None
+    if cfg.job_backend == "thread":
+        dispatcher = Thread(target=local_dispatch_loop, args=(stop,), daemon=True)
+        dispatcher.start()
     yield
+    stop.set()
+    if dispatcher:
+        dispatcher.join(timeout=5)
 
 
 app = FastAPI(title="NeuroStroke AI — Evidence API", version="0.1.0", lifespan=lifespan)
@@ -59,24 +79,32 @@ rate_lock = Lock()
 @app.middleware("http")
 async def request_controls(request: Request, call_next):
     trace = str(uuid4())
+    started = time.monotonic()
+    rejected = None
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         if origin and origin not in cfg.allowed_origins.split(","):
-            return JSONResponse({"detail": "Origin not permitted"}, 403)
-        # Local, single-process limiter. Use Redis/gateway limits before multi-instance deployment.
-        key = (request.client.host if request.client else "unknown", request.url.path)
-        with rate_lock:
-            bucket = attempts[key]
-            while bucket and bucket[0] < time.monotonic() - 60:
-                bucket.popleft()
-            if len(bucket) >= 30:
-                return JSONResponse({"detail": "Too many requests; retry in a minute"}, 429)
-            bucket.append(time.monotonic())
-    response = await call_next(request)
+            rejected = (403, "Origin not permitted")
+        else:
+            rejected = await run_in_threadpool(consume, request, attempts, rate_lock)
+    response = JSONResponse({"detail": rejected[1]}, rejected[0]) if rejected else await call_next(request)
+    if response.status_code == 429:
+        response.headers["Retry-After"] = "60"
     response.headers["X-Request-ID"] = trace
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    logger.info("request trace=%s method=%s status=%s", trace, request.method, response.status_code)
+    logger.info(
+        json.dumps(
+            {
+                "event": "http_request",
+                "request_id": trace,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "elapsed_ms": round((time.monotonic() - started) * 1000, 2),
+            }
+        )
+    )
     return response
 
 
@@ -105,6 +133,7 @@ def serialize_study(db, study):
         "project_id": study.project_id,
         "study_code": study.study_code,
         "subject_code": study.subject_code,
+        "subject_id": study.subject_id,
         "is_demo": study.is_demo,
         "qc_status": study.qc_status,
         "created_at": study.created_at.replace(tzinfo=UTC)
@@ -131,7 +160,7 @@ def health(db: Session = Depends(get_db)):
 def session_response(response, user):
     response.set_cookie(
         "ns_session",
-        token(user.id),
+        token(user.id, sv=user.session_version),
         httponly=True,
         secure=cfg.cookie_secure,
         samesite="lax",
@@ -168,7 +197,9 @@ def demo_login(response: Response, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/auth/logout")
-def logout(response: Response):
+def logout(response: Response, user=Depends(current_user), db: Session = Depends(get_db)):
+    user.session_version += 1
+    db.commit()
     response.delete_cookie("ns_session", path="/api")
     return {"signed_out": True}
 
@@ -179,6 +210,7 @@ def me(user=Depends(current_user), db: Session = Depends(get_db)):
     return {
         "id": user.id,
         "display_name": user.display_name,
+        "has_password": bool(user.password_hash),
         "projects": [
             {"id": m.project_id, "name": db.get(Project, m.project_id).name, "role": m.role}
             for m in memberships
@@ -207,11 +239,14 @@ class StudyInput(BaseModel):
 
 @app.post("/api/v1/studies", status_code=201)
 def create_study(payload: StudyInput, user=Depends(current_user), db: Session = Depends(get_db)):
-    membership(db, user, payload.project_id, write=True)
+    authorize(db, user, payload.project_id, "study.write")
     if not payload.deidentified_confirmed:
         raise HTTPException(422, "De-identification attestation is required; use research codes only")
     study = Study(
-        project_id=payload.project_id, study_code=payload.study_code, subject_code=payload.subject_code
+        project_id=payload.project_id,
+        study_code=payload.study_code,
+        subject_code=payload.subject_code,
+        subject_id=subject_for(db, payload.project_id, payload.subject_code).id,
     )
     db.add(study)
     db.flush()
@@ -234,6 +269,7 @@ class UploadInput(BaseModel):
 @app.post("/api/v1/uploads/init", status_code=201)
 def init_upload(payload: UploadInput, user=Depends(current_user), db: Session = Depends(get_db)):
     study = owned(db, user, Study, payload.study_id, write=True)
+    authorize(db, user, study.project_id, "study.write")
     if (
         "/" in payload.filename
         or "\\" in payload.filename
@@ -252,9 +288,18 @@ def init_upload(payload: UploadInput, user=Depends(current_user), db: Session = 
     db.commit()
     return {
         "upload_id": asset.id,
+        "expires_at": upload_status(db, asset)["expires_at"],
         "max_bytes": cfg.max_upload_mb * 1024**2,
         "complete_url": "/api/v1/uploads/complete",
     }
+
+
+@app.get("/api/v1/uploads/{ident}")
+def get_upload(ident: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    asset = owned(db, user, Asset, ident)
+    if asset.purpose != "raw_image":
+        raise HTTPException(404, "Upload not found")
+    return upload_status(db, asset)
 
 
 @app.post("/api/v1/uploads/complete")
@@ -262,40 +307,80 @@ def complete_upload(
     upload_id: str, file: UploadFile, user=Depends(current_user), db: Session = Depends(get_db)
 ):
     asset = owned(db, user, Asset, upload_id, write=True)
+    authorize(db, user, asset.project_id, "study.write")
+    upload_status(db, asset)
     if asset.status != "pending":
         raise HTTPException(409, "Upload is already finalized")
     # Enforce a byte bound before parsing or decompressing untrusted input.
     content = file.file.read(cfg.max_upload_mb * 1024**2 + 1)
     if len(content) > cfg.max_upload_mb * 1024**2:
         raise HTTPException(413, "Upload exceeds the configured limit")
-    try:
-        image, geometry = validate_nifti(content)
-    except Exception as exc:
-        if isinstance(exc, ValueError):
-            raise HTTPException(422, str(exc))
-        raise HTTPException(422, "Invalid, truncated or unsupported NIfTI volume")
-    sanitized = gzip_image(image)
-    storage.put(asset.storage_key, sanitized)
-    asset.size_bytes, asset.sha256 = len(sanitized), hashlib.sha256(sanitized).hexdigest()
-    asset.geometry, asset.status = geometry, "validated"
-    db.add(
-        Series(
-            project_id=asset.project_id,
-            study_id=asset.study_id,
-            asset_id=asset.id,
-            sequence_type=asset.sequence,
-        )
-    )
-    study = db.get(Study, asset.study_id)
-    study.qc_status = "passed"
-    record(
-        db,
-        user,
-        study,
-        "file.validated",
-        {"sequence": asset.sequence, "asset_id": asset.id, "sha256": asset.sha256, "header_sanitized": True},
+    claimed = db.execute(
+        update(Asset).where(Asset.id == asset.id, Asset.status == "pending").values(status="validating")
     )
     db.commit()
+    if not claimed.rowcount:
+        raise HTTPException(409, "Upload is already being finalized")
+    wrote = False
+    try:
+        sanitized, geometry = isolated_validation(content)
+        digest = hashlib.sha256(sanitized).hexdigest()
+        # Serialize final assignment for this study, including duplicate-content checks.
+        db.execute(update(Study).where(Study.id == asset.study_id).values(qc_status=Study.qc_status))
+        duplicate = db.scalar(
+            select(Asset.id).where(
+                Asset.study_id == asset.study_id,
+                Asset.purpose == "raw_image",
+                Asset.status == "validated",
+                Asset.sha256 == digest,
+            )
+        )
+        if duplicate:
+            raise HTTPException(
+                422, "Identical image content is already assigned to this study; verify sequence labels"
+            )
+        storage.put(asset.storage_key, sanitized)
+        wrote = True
+        published = db.execute(
+            update(Asset)
+            .where(Asset.id == asset.id, Asset.status == "validating")
+            .values(size_bytes=len(sanitized), sha256=digest, geometry=geometry, status="validated")
+        )
+        if not published.rowcount:
+            raise HTTPException(409, "Upload expired before publication; initialize a new upload")
+        db.add(
+            Series(
+                project_id=asset.project_id,
+                study_id=asset.study_id,
+                asset_id=asset.id,
+                sequence_type=asset.sequence,
+            )
+        )
+        study = db.get(Study, asset.study_id)
+        study.qc_status = "file_valid"
+        record(
+            db,
+            user,
+            study,
+            "file.validated",
+            {
+                "sequence": asset.sequence,
+                "asset_id": asset.id,
+                "sha256": asset.sha256,
+                "header_sanitized": True,
+                "validator": "isolated-nifti-v1",
+            },
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        db.execute(
+            update(Asset).where(Asset.id == asset.id, Asset.status == "validating").values(status="pending")
+        )
+        db.commit()
+        if wrote:
+            storage.delete(asset.storage_key)
+        raise
     return {
         "asset_id": asset.id,
         "geometry": geometry,
@@ -307,15 +392,19 @@ def complete_upload(
 
 
 def file_link(asset, user):
-    signed = token(user.id, kind="asset", minutes=5, asset=asset.id, project=asset.project_id)
-    return f"/api/v1/assets/{asset.id}/content?access={signed}"
+    return asset_link(asset, user)
 
 
 @app.get("/api/v1/assets/{ident}/content")
 def asset_content(ident: str, access: str, db: Session = Depends(get_db)):
     claims = decode(access, "asset")
     user = db.get(User, claims["sub"])
-    if not user or not user.is_active or claims.get("asset") != ident:
+    if (
+        not user
+        or not user.is_active
+        or claims.get("asset") != ident
+        or claims.get("sv", 0) != user.session_version
+    ):
         raise HTTPException(401, "Invalid asset access")
     asset = owned(db, user, Asset, ident)
     if claims.get("project") != asset.project_id or asset.status != "validated":
@@ -328,44 +417,100 @@ def asset_content(ident: str, access: str, db: Session = Depends(get_db)):
 
 
 @app.get("/api/v1/studies/{ident}/viewer-manifest")
-def manifest(ident: str, user=Depends(current_user), db: Session = Depends(get_db)):
+def manifest(
+    ident: str,
+    prediction_id: str | None = None,
+    mask_asset_id: str | None = None,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
     study = owned(db, user, Study, ident)
     assets = db.scalars(select(Asset).where(Asset.study_id == ident, Asset.status == "validated")).all()
     images = [a for a in assets if a.purpose == "raw_image"]
     mask = next((a for a in assets if a.purpose == "mask"), None)
-    aligned = True
-    import numpy as np
-
-    if images:
-        aligned = all(
-            a.geometry["shape"] == images[0].geometry["shape"]
-            and np.allclose(a.geometry["affine"], images[0].geometry["affine"], atol=1e-4)
-            for a in assets
+    prediction, probability = None, None
+    source = "Synthetic reference ? not AI output"
+    if prediction_id:
+        prediction = owned(db, user, Prediction, prediction_id)
+        if prediction.study_id != ident:
+            raise HTTPException(422, "Prediction must belong to this study")
+        mask = db.get(Asset, prediction.mask_asset_id) if prediction.mask_asset_id else None
+        probability = (
+            db.get(Asset, prediction.probability_asset_id) if prediction.probability_asset_id else None
         )
-    measured = db.scalar(select(Measurement).where(Measurement.mask_asset_id == mask.id)) if mask else None
+        source = (
+            "Synthetic integration fixture ? no AI"
+            if prediction.source == "synthetic_fixture"
+            else "Model output ? research use only"
+        )
+    if mask_asset_id:
+        if prediction_id:
+            raise HTTPException(422, "Select a prediction or a mask, not both")
+        mask = owned(db, user, Asset, mask_asset_id)
+        if mask.study_id != ident or mask.purpose not in {"mask", "annotation_mask", "prediction_mask"}:
+            raise HTTPException(422, "Mask must belong to this study")
+        source = "Versioned research mask"
+    aligned = bool(images) and all(same_grid(images[0].geometry, a.geometry) for a in images)
+    overlay_valid = bool(mask and images and all(same_grid(mask.geometry, a.geometry) for a in images))
+    if mask and not overlay_valid:
+        aligned = False
+    semantics = prediction.provenance.get("profile", {}) if prediction else {}
+    documented_probability = bool(probability and semantics.get("probability_semantics"))
+    uncertainty = documented_probability and bool(semantics.get("uncertainty_method"))
+    from .research_models import AnnotationVersion, ResearchReport
+
+    annotation = (
+        db.scalar(select(AnnotationVersion).where(AnnotationVersion.mask_asset_id == mask.id))
+        if mask
+        else None
+    )
     return {
         "study": serialize_study(db, study),
         "aligned": aligned,
         "volumes": [
             {"sequence": a.sequence, "url": file_link(a, user), "geometry": a.geometry} for a in images
         ],
-        "mask": {"url": file_link(mask, user), "source": "Synthetic reference — not AI output"}
-        if mask and aligned
+        "mask": {"id": mask.id, "url": file_link(mask, user), "source": source}
+        if mask and overlay_valid
         else None,
-        "measurement": {
-            "pipeline_version": measured.pipeline_version,
-            "source": measured.source,
-            "mask_sha256": mask.sha256,
-            **measured.values,
+        "measurement": measurement_for(db, mask),
+        "annotation_version": {
+            "id": annotation.id,
+            "annotation_id": annotation.annotation_id,
+            "number": annotation.number,
+            "status": annotation.status,
+            "method": annotation.method,
+            "author_id": annotation.author_id,
         }
-        if measured
+        if annotation
+        else None,
+        "workflow": {
+            "saved_report_count": db.scalar(
+                select(func.count()).select_from(ResearchReport).where(ResearchReport.study_id == ident)
+            )
+        },
+        "prediction": {
+            "id": prediction.id,
+            "source": prediction.source,
+            "provenance": prediction.provenance,
+            "mask_asset_id": prediction.mask_asset_id,
+        }
+        if prediction
+        else None,
+        "probability": {"url": file_link(probability, user), "semantics": semantics["probability_semantics"]}
+        if documented_probability and aligned
         else None,
         "trustmap": {
-            "available": False,
-            "reason": "No documented probability or uncertainty map is available",
+            "available": bool(uncertainty and aligned),
+            "reason": "Documented probability is not clinical confidence"
+            if uncertainty
+            else "No documented probability/uncertainty method is available",
+            "method": semantics.get("uncertainty_method"),
+            "limitations": semantics.get("calibration_limitations"),
         },
+        "readiness": readiness(db, study),
         "warnings": []
-        if aligned
+        if aligned or not images
         else ["Sequences do not share a voxel grid. Synchronization and overlay are disabled."],
         "research_use_only": True,
     }
@@ -374,17 +519,15 @@ def manifest(ident: str, user=Depends(current_user), db: Session = Depends(get_d
 @app.get("/api/v1/models")
 def models(user=Depends(current_user), db: Session = Depends(get_db)):
     projects = select(Membership.project_id).where(Membership.user_id == user.id)
+    from .routes_models import serialize_model
+
     return [
-        {
-            "id": m.id,
-            "project_id": m.project_id,
-            "name": m.name,
-            "version": m.version,
-            "adapter": m.adapter,
-            "required_sequences": m.required_sequences,
-            "weights_available": m.weights_asset_id is not None,
-        }
-        for m in db.scalars(select(ModelVersion).where(ModelVersion.project_id.in_(projects))).all()
+        serialize_model(m)
+        for m in db.scalars(
+            select(ModelVersion)
+            .where(ModelVersion.project_id.in_(projects))
+            .order_by(ModelVersion.created_at)
+        ).all()
     ]
 
 
@@ -394,64 +537,38 @@ class JobInput(BaseModel):
 
 
 @app.post("/api/v1/inference-jobs", status_code=202)
-def create_job(payload: JobInput, user=Depends(current_user), db: Session = Depends(get_db)):
-    study = owned(db, user, Study, payload.study_id, write=True)
-    model = owned(db, user, ModelVersion, payload.model_version_id)
-    if model.project_id != study.project_id:
-        raise HTTPException(422, "Model and study must belong to the same project")
-    if model.adapter != "mock":
-        raise HTTPException(503, "Real model adapter is not connected")
-    series = db.scalars(select(Series).where(Series.study_id == study.id)).all()
-    if set(model.required_sequences) - {s.sequence_type for s in series}:
-        raise HTTPException(422, "Required MRI sequences are missing")
-    active = db.scalar(
-        select(Job).where(Job.study_id == study.id, Job.status.in_(["queued", "validating", "running"]))
-    )
-    if active:
-        raise HTTPException(409, "A job is already active for this study")
-    job = Job(project_id=study.project_id, study_id=study.id, model_version_id=model.id, requested_by=user.id)
-    db.add(job)
-    db.flush()
-    record(db, user, study, "job.queued", {"job_id": job.id, "adapter": "mock-v1"})
-    db.commit()
-    try:
-        dispatch(job.id)
-    except Exception:
-        job.status, job.error_code, job.status_message = (
-            "failed",
-            "QUEUE_UNAVAILABLE",
-            "Queue unavailable. Retry later.",
-        )
-        db.commit()
-        raise HTTPException(503, "Queue unavailable; job recorded as failed")
-    return {"job_id": job.id, "status": "queued", "is_demo": True, "research_use_only": True}
+def create_job(
+    payload: JobInput,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, max_length=96),
+):
+    from .routes_models import submit_job
+
+    return submit_job(payload, db, user, idempotency_key)
 
 
 @app.get("/api/v1/inference-jobs/{ident}")
 def job_detail(ident: str, user=Depends(current_user), db: Session = Depends(get_db)):
     job = owned(db, user, Job, ident)
-    prediction = db.scalar(select(Prediction).where(Prediction.inference_job_id == job.id))
-    return {
-        "job_id": job.id,
-        "study_id": job.study_id,
-        "status": job.status,
-        "is_demo": job.is_demo,
-        "status_message": job.status_message,
-        "error_code": job.error_code,
-        "prediction_id": prediction.id if prediction else None,
-        "research_use_only": True,
-    }
+    from .routes_models import serialize_job
+
+    return serialize_job(db, job)
 
 
 @app.get("/api/v1/predictions/{ident}")
 def prediction_detail(ident: str, user=Depends(current_user), db: Session = Depends(get_db)):
     pred = owned(db, user, Prediction, ident)
+    mask = db.get(Asset, pred.mask_asset_id) if pred.mask_asset_id else None
+    measured = measurement_for(db, mask)
     return {
         "id": pred.id,
+        "study_id": pred.study_id,
         "mask_asset_id": pred.mask_asset_id,
-        "probability_asset_id": None,
-        "lesion_volume_ml": None,
-        "lesion_count": None,
+        "probability_asset_id": pred.probability_asset_id,
+        "lesion_volume_ml": measured["volume_ml"] if measured else None,
+        "lesion_count": measured["components"] if measured else None,
+        "source": pred.source,
         "provenance": pred.provenance,
         "research_use_only": True,
     }
@@ -483,9 +600,36 @@ def audit(project_id: str, user=Depends(current_user), db: Session = Depends(get
         {
             "action": a.action,
             "entity_id": a.entity_id,
+            "actor_id": a.actor_id,
+            "detail": a.detail,
             "created_at": a.created_at.replace(tzinfo=UTC) if a.created_at.tzinfo is None else a.created_at,
         }
         for a in db.scalars(
             select(Audit).where(Audit.project_id == project_id).order_by(Audit.created_at.desc()).limit(100)
         ).all()
     ]
+
+
+from .routes_models import router as models_router  # noqa: E402
+
+app.include_router(models_router)
+from .routes_operations import router as operations_router  # noqa: E402
+
+app.include_router(operations_router)
+from .routes_datasets import router as datasets_router  # noqa: E402
+from .routes_annotations import router as annotations_router  # noqa: E402
+
+app.include_router(datasets_router)
+app.include_router(annotations_router)
+from .routes_library import router as library_router  # noqa: E402
+
+app.include_router(library_router)
+from .routes_admin import router as admin_router  # noqa: E402
+
+app.include_router(admin_router)
+from .routes_science import router as science_router  # noqa: E402
+
+app.include_router(science_router)
+from .routes_reports import router as reports_router  # noqa: E402
+
+app.include_router(reports_router)

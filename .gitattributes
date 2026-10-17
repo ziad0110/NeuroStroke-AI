@@ -1,0 +1,19 @@
+* text=auto
+*.py text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.glb binary
+*.ply binary
+*.ttf binary
+*.pdf binary
+# Keep the upstream OFL licences verbatim, including their existing trailing space.
+services/api/resources/fonts/*-OFL.txt whitespace=-blank-at-eol

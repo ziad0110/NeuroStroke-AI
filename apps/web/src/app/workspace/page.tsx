@@ -2,15 +2,26 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { type Study } from '@/lib/api';
+import { type Account } from '@/lib/api';
+import { useProject } from '@/lib/project-context';
+import type { StudyPage } from '@/components/study-picker';
 import { useResource } from '@/lib/use-resource';
 import { useLocale } from '@/lib/i18n';
 import { Loading, ErrorState } from '@/components/ui';
 export default function WorkspaceEntry() {
-  const r = useResource<Study[]>('/studies');
+  const me = useResource<Account>('/me');
+  if (me.loading) return <Loading />;
+  if (me.error) return <ErrorState error={me.error} retry={me.reload} />;
+  return me.data && <ProjectWorkspace account={me.data} />;
+}
+function ProjectWorkspace({ account }: { account: Account }) {
+  const { projectId } = useProject(account);
+  const r = useResource<StudyPage>(
+    projectId ? `/study-library?project_id=${projectId}&has_images=true&limit=1` : '',
+  );
   const router = useRouter();
   const { t } = useLocale();
-  const target = r.data?.find((s) => s.sequences.length)?.id;
+  const target = r.data?.items[0]?.id;
   useEffect(() => {
     if (target) router.replace(`/workspace/${target}`);
   }, [target, router]);

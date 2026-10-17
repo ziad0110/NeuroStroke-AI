@@ -1,0 +1,117 @@
+"""Versioned geometric mask agreement. These functions do not establish clinical accuracy."""
+
+import nibabel as nib
+import numpy as np
+from scipy.ndimage import binary_erosion, find_objects, generate_binary_structure, label
+from scipy.spatial import cKDTree
+
+METRICS_VERSION = "binary-agreement-v1"
+SHAPE_VERSION = "voxel-shape-6conn-v1"
+CONNECTIVITY = generate_binary_structure(3, 1)
+MAX_SURFACE_POINTS = 500_000
+
+
+def binary_mask(data):
+    values = np.asarray(data)
+    if values.ndim != 3 or not np.isfinite(values).all() or not np.isin(values, [0, 1]).all():
+        raise ValueError("A finite binary 3D mask is required")
+    return values.astype(bool)
+
+
+def agreement(first, second, affine):
+    p, r = binary_mask(first), binary_mask(second)
+    if p.shape != r.shape:
+        raise ValueError("Masks must have identical grids")
+    p_count, r_count = int(p.sum()), int(r.sum())
+    intersection = int(np.count_nonzero(p & r))
+    union = p_count + r_count - intersection
+    voxel_ml = float(abs(np.linalg.det(affine[:3, :3])) / 1000)
+    lp, nparts = label(p, CONNECTIVITY)
+    lr, nrparts = label(r, CONNECTIVITY)
+    p_hits = len(np.unique(lp[p & r])) - (0 in lp[p & r])
+    r_hits = len(np.unique(lr[p & r])) - (0 in lr[p & r])
+    hd95, hd_reason = None, "empty_mask" if not p_count or not r_count else None
+    if p_count and r_count:
+        ps = np.argwhere(p & ~binary_erosion(p, CONNECTIVITY, border_value=0))
+        rs = np.argwhere(r & ~binary_erosion(r, CONNECTIVITY, border_value=0))
+        if max(len(ps), len(rs)) > MAX_SURFACE_POINTS:
+            hd_reason = "surface_point_limit_exceeded_no_approximation"
+        else:
+            pw, rw = nib.affines.apply_affine(affine, ps), nib.affines.apply_affine(affine, rs)
+            dpr = cKDTree(rw).query(pw, workers=1)[0]
+            drp = cKDTree(pw).query(rw, workers=1)[0]
+            hd95 = float(max(np.percentile(dpr, 95), np.percentile(drp, 95)))
+    return {
+        "pipeline_version": METRICS_VERSION,
+        "interpretation": "mask_agreement_not_estimated_clinical_accuracy",
+        "dice": 2 * intersection / (p_count + r_count) if p_count + r_count else None,
+        "iou": intersection / union if union else None,
+        "precision_first_vs_second": intersection / p_count if p_count else None,
+        "recall_second_vs_first": intersection / r_count if r_count else None,
+        "first_voxels": p_count,
+        "second_voxels": r_count,
+        "intersection_voxels": intersection,
+        "first_volume_ml": p_count * voxel_ml,
+        "second_volume_ml": r_count * voxel_ml,
+        "absolute_volume_difference_ml": abs(p_count - r_count) * voxel_ml,
+        "signed_volume_difference_ml": (p_count - r_count) * voxel_ml,
+        "hd95_mm": hd95,
+        "hd95_unavailable_reason": hd_reason,
+        "hd95_definition": "max_of_directed_95th_percentiles_6_connected_boundary_voxel_centres_world_mm",
+        "empty_policy": "both_empty_overlap_undefined;zero_denominator_precision_or_recall_undefined;any_empty_hd95_undefined",
+        "lesionwise": {
+            "connectivity": 6,
+            "match": "any_voxel_overlap_no_one_to_one_assignment",
+            "first_components": int(nparts),
+            "second_components": int(nrparts),
+            "matched_first_components": int(p_hits),
+            "matched_second_components": int(r_hits),
+            "unmatched_first_components": int(nparts - p_hits),
+            "reference_component_recall": r_hits / nrparts if nrparts else None,
+        },
+    }
+
+
+def shape_profile(data, affine):
+    mask = binary_mask(data)
+    labels, count = label(mask, CONNECTIVITY)
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)
+    ids = sorted(range(1, count + 1), key=lambda ident: (-sizes[ident], ident))[:100]
+    boxes = find_objects(labels)
+    spacing = nib.affines.voxel_sizes(affine)
+    voxel_volume = float(abs(np.linalg.det(affine[:3, :3])))
+    components = []
+    for ident in ids:
+        bounds = boxes[ident - 1]
+        low = np.array([axis.start for axis in bounds])
+        high = np.array([axis.stop - 1 for axis in bounds])
+        coords = np.argwhere(labels[bounds] == ident) + low
+        components.append(
+            {
+                "component_id": ident,
+                "voxel_count": int(sizes[ident]),
+                "volume_ml": int(sizes[ident]) * voxel_volume / 1000,
+                "bbox_voxel_inclusive": [low.tolist(), high.tolist()],
+                "extent_mm_voxel_axes": ((high - low + 1) * spacing).tolist(),
+                "centroid_world_mm": nib.affines.apply_affine(affine, coords.mean(axis=0)).tolist(),
+            }
+        )
+    # Exact face count of the voxel union; not a smoothed anatomical surface estimate.
+    area = 0.0
+    for axis in range(3):
+        others = [value for value in range(3) if value != axis]
+        face_area = float(np.linalg.norm(np.cross(affine[:3, others[0]], affine[:3, others[1]])))
+        faces = int(np.count_nonzero(np.diff(mask, axis=axis)))
+        faces += int(np.take(mask, 0, axis=axis).sum() + np.take(mask, -1, axis=axis).sum())
+        area += faces * face_area
+    return {
+        "pipeline_version": SHAPE_VERSION,
+        "connectivity": 6,
+        "component_count": int(count),
+        "components": components,
+        "components_truncated": count > 100,
+        "voxel_face_surface_area_mm2": area,
+        "surface_definition": "exposed_voxel_faces_no_smoothing",
+        "anatomical_regions": None,
+        "registration_available": False,
+    }

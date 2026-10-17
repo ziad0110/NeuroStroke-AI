@@ -23,7 +23,11 @@ def test_auth_and_cookie(client):
 
 
 def test_manifest_measurement_and_access(signed):
-    study = next(s for s in signed.get("/api/v1/studies").json() if s["is_demo"])
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
     m = signed.get(f"/api/v1/studies/{study['id']}/viewer-manifest").json()
     assert m["aligned"] and m["mask"] and not m["trustmap"]["available"]
     assert len(m["volumes"]) == 3 and m["measurement"]["volume_ml"] > 0
@@ -69,7 +73,11 @@ def test_create_upload_validate_and_no_overwrite(signed):
 
 
 def test_dryrun_never_invents_results(signed):
-    study = next(s for s in signed.get("/api/v1/studies").json() if s["is_demo"])
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
     model = signed.get("/api/v1/models").json()[0]
     response = signed.post(
         "/api/v1/inference-jobs", json={"study_id": study["id"], "model_version_id": model["id"]}
@@ -89,7 +97,11 @@ def test_dryrun_never_invents_results(signed):
 
 
 def test_project_isolation_and_db_constraints(signed):
-    origin = next(s for s in signed.get("/api/v1/studies").json() if s["is_demo"])
+    origin = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
     manifest = signed.get(f"/api/v1/studies/{origin['id']}/viewer-manifest").json()
     with SessionLocal() as db:
         user = User(email=uuid4().hex + "@test.invalid", display_name="Other researcher")

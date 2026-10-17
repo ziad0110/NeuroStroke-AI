@@ -72,6 +72,11 @@ services:
     command: [celery, -A, app.jobs.celery_app, worker, --loglevel=info, --concurrency=2]
     depends_on:
       api: {condition: service_healthy}
+  scheduler:
+    <<: *api
+    command: [celery, -A, app.jobs.celery_app, beat, --loglevel=warning, --schedule=/tmp/neurostroke-beat]
+    depends_on:
+      api: {condition: service_healthy}
   web:
     build:
       context: .

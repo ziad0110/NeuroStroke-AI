@@ -99,3 +99,9 @@ uv run python -m app.manage --email researcher@example.org --name Researcher --p
 ## ملفات المشروع
 
 `apps/web/` الواجهة، `services/api/` الخلفية وmigrations والاختبارات، `services/worker/` تشغيل العامل، `infra/docker/` صور الحاويات، `docs/` المعمارية والقرارات والتقدم. بقيت الملفات المرجعية الأصلية الأربعة دون تعديل. هذه نسخة تطوير بحثي محلية؛ البيانات الحقيقية والنشر الخارجي يتطلبان إكمال ضوابط الخصوصية والتحقق المذكورة في التوثيق.
+
+## Research workflow update ? 2026-10-17
+
+Datasets, immutable annotation versions/review, mask comparison/evaluation, Arabic/English server PDF history and project membership/session controls now have real APIs and UI. Read [the progress record](docs/PROGRESS.md), [model service contract 1.0](docs/MODEL_INTEGRATION.md) and [local operations/restore guide](docs/OPERATIONS.md) for current scope and remaining gates.
+
+For a persistent Windows local session after setup, run `powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Build`. After code changes, add `-Restart`; stop only the recorded processes with `scripts/stop-local.ps1`. The app remains at http://localhost:3000. New data-library APIs use pagination; the legacy `/studies` array remains capped at 200 and should not be used for full library searches.

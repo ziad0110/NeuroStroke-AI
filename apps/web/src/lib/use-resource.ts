@@ -2,31 +2,39 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 export function useResource<T>(path: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<{
+    path: string;
+    version: number;
+    data: T | null;
+    error: Error | null;
+    loading: boolean;
+  }>({ path, version: 0, data: null, error: null, loading: true });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   useEffect(() => {
+    if (!path) return;
     let live = true;
+    const controller = new AbortController();
     // A route or manual retry starts a fresh request; never show stale study data.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true);
-    setError(null);
-    setData(null);
-    api<T>(path)
+    setResult({ path, version, data: null, error: null, loading: true });
+    api<T>(path, { signal: controller.signal })
       .then((value) => {
-        if (live) setData(value);
+        if (live) setResult({ path, version, data: value, error: null, loading: false });
       })
       .catch((e) => {
-        if (live) setError(e);
-      })
-      .finally(() => {
-        if (live) setLoading(false);
+        if (live) setResult({ path, version, data: null, error: e, loading: false });
       });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [path, version]);
-  return { data, error, loading, reload };
+  const current = result.path === path && result.version === version;
+  return {
+    data: current ? result.data : null,
+    error: current ? result.error : null,
+    loading: !!path && (!current || result.loading),
+    reload,
+  };
 }

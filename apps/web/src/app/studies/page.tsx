@@ -3,12 +3,12 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { useLocale } from '@/lib/i18n';
 import { useResource } from '@/lib/use-resource';
-import { type Study } from '@/lib/api';
+import { type Account } from '@/lib/api';
 import { Loading, ErrorState, PageHeading } from '@/components/ui';
-import { StudyTable } from '@/components/studies';
+import { StudyLibrary } from '@/components/studies';
 export default function Studies() {
   const { t } = useLocale();
-  const { data, error, loading, reload } = useResource<Study[]>('/studies');
+  const { data, error, loading, reload } = useResource<Account>('/me');
   return (
     <>
       <PageHeading
@@ -27,7 +27,7 @@ export default function Studies() {
       ) : error ? (
         <ErrorState error={error} retry={reload} />
       ) : (
-        <StudyTable studies={data || []} />
+        data && <StudyLibrary account={data} />
       )}
     </>
   );

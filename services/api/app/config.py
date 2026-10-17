@@ -23,6 +23,15 @@ class Settings(BaseSettings):
     max_upload_mb: int = 32
     max_voxels: int = 16_000_000
     max_uncompressed_mb: int = 96
+    model_service_url: str = ""
+    model_service_token: str = ""
+    model_timeout_seconds: int = Field(default=90, ge=1, le=600)
+    job_lease_seconds: int = Field(default=180, ge=30, le=1800)
+    max_job_attempts: int = Field(default=3, ge=1, le=10)
+    validation_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    validation_memory_mb: int = Field(default=1536, ge=256, le=8192)
+    upload_ttl_minutes: int = Field(default=60, ge=1, le=1440)
+    max_weights_mb: int = Field(default=512, ge=1, le=4096)
 
 
 @lru_cache

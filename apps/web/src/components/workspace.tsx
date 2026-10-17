@@ -25,7 +25,6 @@ import {
   LoaderCircle,
   Check,
   Info,
-  LockKeyhole,
 } from 'lucide-react';
 import {
   api,
@@ -34,10 +33,15 @@ import {
   type Job,
   type Model,
   type Timeline,
+  type Prediction,
+  type Readiness,
+  type Account,
 } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
 import { useLocale } from '@/lib/i18n';
+import { useResearchText } from '@/lib/research-i18n';
 import { Loading, ErrorState, Badge } from './ui';
+import { LesionComponents } from './lesion-components';
 import type { ViewerHandle, View } from './mri-viewer';
 const MriViewer = dynamic(() => import('./mri-viewer'), { ssr: false, loading: () => <Loading /> });
 const AnatomyWorkspace = dynamic(() => import('./anatomy-workspace'), {
@@ -45,38 +49,85 @@ const AnatomyWorkspace = dynamic(() => import('./anatomy-workspace'), {
   loading: () => <Loading />,
 });
 type Panel = 'dna' | 'trust' | 'challenge' | 'human' | 'replay';
-function Workflow({ loaded }: { loaded: boolean }) {
+function Workflow({
+  manifest,
+  job,
+  adapter,
+}: {
+  manifest: Manifest;
+  job: Job | null;
+  adapter?: string;
+}) {
   const { t } = useLocale();
+  const r = useResearchText();
+  const loaded = !!manifest.volumes.length;
+  const selected = manifest.prediction;
+  const preprocessingVersion = selected?.provenance.preprocessing_version;
+  const predictionStep = selected
+    ? {
+        state: 'done',
+        label: r(
+          selected.source === 'model_output'
+            ? 'modelOutput'
+            : selected.source === 'synthetic_fixture'
+              ? 'fixture'
+              : 'mock',
+        ),
+      }
+    : job?.status === 'failed'
+      ? { state: 'failed', label: r('failed') }
+      : job?.status === 'completed'
+        ? { state: 'done', label: adapter === 'mock' ? r('mock') : r('storedResultAvailable') }
+        : job
+          ? { state: 'current', label: job.status }
+          : { state: '', label: t('pending') };
+  const review = manifest.annotation_version;
+  const reportCount = manifest.workflow?.saved_report_count ?? 0;
+  const steps = [
+    { key: 'load', state: loaded ? 'done' : '', label: loaded ? r('fileValid') : t('pending') },
+    {
+      key: 'preprocessing',
+      state: preprocessingVersion ? 'done' : job?.status === 'preprocessing' ? 'current' : '',
+      label: preprocessingVersion ? String(preprocessingVersion) : r('noRecordedPreprocessing'),
+    },
+    { key: 'prediction', ...predictionStep },
+    {
+      key: 'exploration',
+      state: loaded ? 'current' : '',
+      label: loaded ? 'StrokeLens' : t('pending'),
+    },
+    {
+      key: 'review',
+      state:
+        review?.status === 'approved' ? 'done' : review?.status === 'submitted' ? 'current' : '',
+      label: review?.status ?? t('pending'),
+    },
+    {
+      key: 'report',
+      state: reportCount ? 'done' : '',
+      label: reportCount ? `${r('saved')}: ${reportCount}` : t('pending'),
+    },
+  ] as const;
   return (
     <div className="workflow">
-      {(['load', 'preprocessing', 'prediction', 'exploration', 'review', 'report'] as const).map(
-        (key, i) => (
-          <div
-            className={`workflow-step ${i === 0 && loaded ? 'done' : ''} ${i === 3 && loaded ? 'current' : ''}`}
-            key={key}
-          >
-            <span className="step-number">{i === 0 && loaded ? <Check size={15} /> : i + 1}</span>
-            <div>
-              <strong>{t(key)}</strong>
-              <small>
-                {i === 0 && loaded
-                  ? 'NIfTI / QC'
-                  : i === 3 && loaded
-                    ? 'StrokeLens'
-                    : i === 1 || i === 2
-                      ? t('locked')
-                      : t('pending')}
-              </small>
-            </div>
-            {i < 5 && <ChevronRight className="step-arrow" size={16} />}
+      {steps.map(({ key, state, label }, i) => (
+        <div className={`workflow-step ${state}`} key={key}>
+          <span className="step-number">
+            {state === 'done' ? <Check size={15} /> : state === 'failed' ? <X size={15} /> : i + 1}
+          </span>
+          <div>
+            <strong>{t(key)}</strong>
+            <small title={label}>{label}</small>
           </div>
-        ),
-      )}
+          {i < 5 && <ChevronRight className="step-arrow" size={16} />}
+        </div>
+      ))}
     </div>
   );
 }
-function DNA({ m }: { m: Manifest }) {
+function DNA({ m, focus }: { m: Manifest; focus: (point: number[]) => void }) {
   const { t } = useLocale();
+  const r = useResearchText();
   const data = m.measurement;
   if (!data)
     return (
@@ -91,7 +142,7 @@ function DNA({ m }: { m: Manifest }) {
     <div className="dna-content">
       <div className="source-label">
         <span className="live-dot" />
-        {t('measured')}
+        {data.source === 'synthetic_reference' ? t('measured') : r('measuredMask')}
       </div>
       <div className="dna-volume">
         <span>{t('volume')}</span>
@@ -128,6 +179,12 @@ function DNA({ m }: { m: Manifest }) {
         <span>{t('centroid')}</span>
         <code dir="ltr">[{data.centroid_world_mm?.join(', ') ?? '—'}]</code>
       </div>
+      <div className="centroid">
+        <span>{r('bbox')}</span>
+        <code dir="ltr">
+          {data.bbox_voxel_inclusive?.map((point) => `[${point.join(', ')}]`).join(' → ') ?? '—'}
+        </code>
+      </div>
       <details className="provenance">
         <summary>{t('source')}</summary>
         <dl>
@@ -141,6 +198,7 @@ function DNA({ m }: { m: Manifest }) {
           <dd>6 neighbours</dd>
         </dl>
       </details>
+      {m.mask && <LesionComponents key={m.mask.id} maskId={m.mask.id} focus={focus} />}
     </div>
   );
 }
@@ -177,16 +235,36 @@ function Replay({ id }: { id: string }) {
 export default function Workspace({
   id,
   initialView = 'axial',
+  initialMaskId = '',
 }: {
   id: string;
   initialView?: View;
+  initialMaskId?: string;
 }) {
   const { t } = useLocale();
-  const resource = useResource<Manifest>(`/studies/${id}/viewer-manifest`);
-  const models = useResource<Model[]>('/models');
-  const selectedModel = models.data?.find(
-    (model) => model.project_id === resource.data?.study.project_id && model.adapter === 'mock',
+  const r = useResearchText();
+  const [predictionId, setPredictionId] = useState('');
+  const [maskId, setMaskId] = useState(initialMaskId);
+  const [modelId, setModelId] = useState('');
+  const resource = useResource<Manifest>(
+    `/studies/${id}/viewer-manifest${predictionId ? `?prediction_id=${predictionId}` : maskId ? `?mask_asset_id=${maskId}` : ''}`,
   );
+  const models = useResource<Model[]>('/models');
+  const me = useResource<Account>('/me');
+  const jobs = useResource<Job[]>(`/studies/${id}/jobs`);
+  const predictions = useResource<Prediction[]>(`/studies/${id}/predictions`);
+  const reloadJobs = jobs.reload;
+  const reloadPredictions = predictions.reload;
+  const availableModels =
+    models.data?.filter((model) => model.project_id === resource.data?.study.project_id) ?? [];
+  const selectedModel =
+    availableModels.find((model) => model.id === modelId) ??
+    availableModels.find((model) => model.adapter === 'mock') ??
+    availableModels[0];
+  const inputs = useResource<Readiness>(
+    `/studies/${id}/readiness${selectedModel ? `?model_version_id=${selectedModel.id}` : ''}`,
+  );
+  const requestKey = useRef<{ modelId: string; key: string } | null>(null);
   const viewer = useRef<ViewerHandle>(null);
   const [sequence, setSequence] = useState('DWI');
   const [view, setView] = useState<View>(initialView);
@@ -194,12 +272,14 @@ export default function Workspace({
     initialView === 'render' ? 'anatomy' : 'mri',
   );
   const [mask, setMask] = useState(true);
+  const [probability, setProbability] = useState(false);
   const [opacity, setOpacity] = useState(0.65);
   const [color, setColor] = useState('warm');
   const [compare, setCompare] = useState(false);
   const [split, setSplit] = useState(50);
   const [panel, setPanel] = useState<Panel>('dna');
   const [job, setJob] = useState<Job | null>(null);
+  const activeJob = job ?? jobs.data?.[0] ?? null;
   const [jobBusy, setJobBusy] = useState(false);
   const [jobError, setJobError] = useState('');
   const [noise, setNoise] = useState(8);
@@ -235,12 +315,25 @@ export default function Workspace({
     return () => window.removeEventListener('keydown', handler);
   }, [viewerMode]);
   useEffect(() => {
-    if (!job || ['completed', 'failed'].includes(job.status)) return;
+    if (!activeJob || ['completed', 'failed'].includes(activeJob.status)) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      api<Job>(`/inference-jobs/${job.job_id}`)
-        .then((j) => {
-          if (!cancelled) setJob(j);
+      api<Job>(`/inference-jobs/${activeJob.job_id}`)
+        .then(async (j) => {
+          if (cancelled) return;
+          if (j.status === 'completed' && j.prediction_id) {
+            const p = await api<Prediction>(`/predictions/${j.prediction_id}`);
+            if (cancelled) return;
+            if (p.mask_asset_id) {
+              setPredictionId(p.id);
+              setPreview(null);
+            }
+          }
+          setJob(j);
+          if (['completed', 'failed'].includes(j.status)) {
+            reloadJobs();
+            reloadPredictions();
+          }
         })
         .catch((e) => {
           if (!cancelled) {
@@ -253,18 +346,23 @@ export default function Workspace({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [job]);
+  }, [activeJob, reloadJobs, reloadPredictions]);
   async function run() {
     if (!selectedModel) return;
     setJobBusy(true);
     setJobError('');
     try {
+      if (!requestKey.current || requestKey.current.modelId !== selectedModel.id)
+        requestKey.current = { modelId: selectedModel.id, key: crypto.randomUUID() };
       setJob(
         await api<Job>('/inference-jobs', {
           method: 'POST',
+          headers: { 'Idempotency-Key': requestKey.current.key },
           body: JSON.stringify({ study_id: id, model_version_id: selectedModel.id }),
         }),
       );
+      requestKey.current = null;
+      jobs.reload();
     } catch (e) {
       setJobError((e as Error).message);
     } finally {
@@ -274,6 +372,9 @@ export default function Workspace({
   if (resource.loading) return <Loading />;
   if (resource.error) return <ErrorState error={resource.error} retry={resource.reload} />;
   const m = resource.data!;
+  const canRun = me.data?.projects.some(
+    (p) => p.id === m.study.project_id && ['admin', 'ml_engineer', 'researcher'].includes(p.role),
+  );
   const activeSeq = m.volumes.some((v) => v.sequence === sequence)
     ? sequence
     : m.volumes[0]?.sequence;
@@ -331,7 +432,85 @@ export default function Workspace({
           )}
         </div>
       </div>
-      <Workflow loaded={!!m.volumes.length} />
+      <Workflow
+        manifest={m}
+        job={activeJob}
+        adapter={models.data?.find((model) => model.id === activeJob?.model_version_id)?.adapter}
+      />
+      {viewerMode === 'mri' && (
+        <section className="panel inference-controls">
+          <div className="form-grid">
+            <label>
+              {r('modelVersion')}
+              <select
+                aria-label={r('modelVersion')}
+                value={selectedModel?.id ?? ''}
+                onChange={(e) => setModelId(e.target.value)}
+              >
+                {!availableModels.length && <option value="">{t('noWeights')}</option>}
+                {availableModels.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name} · {model.version} · {r(model.status)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {r('maskVersion')}
+              <select
+                aria-label={r('maskVersion')}
+                value={maskId && !predictionId ? `mask:${maskId}` : predictionId}
+                onChange={(e) => {
+                  setMaskId('');
+                  setPredictionId(e.target.value);
+                  setPreview(null);
+                }}
+              >
+                <option value="">{m.study.is_demo ? r('originalReference') : r('noResult')}</option>
+                {maskId && (
+                  <option value={`mask:${maskId}`}>
+                    {r('measuredMask')} · {maskId.slice(0, 8)}
+                  </option>
+                )}
+                {predictions.data?.map((p) => (
+                  <option key={p.id} value={p.id} disabled={!p.mask_asset_id}>
+                    {p.source === 'synthetic_fixture'
+                      ? r('fixture')
+                      : p.source === 'mock'
+                        ? r('mock')
+                        : r('modelOutput')}{' '}
+                    · {String(p.provenance.model_version ?? '')} ·{' '}
+                    {new Date(p.created_at).toLocaleTimeString()}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="row wrap small">
+            <Badge tone={inputs.data?.model_ready ? 'teal' : 'amber'}>
+              {r('inputReadiness')}:{' '}
+              {inputs.loading
+                ? t('loading')
+                : inputs.data?.model_ready
+                  ? r('ready')
+                  : r('missingInputs')}
+            </Badge>
+            <span className="muted">
+              {selectedModel?.adapter === 'fixture'
+                ? r('fixture')
+                : selectedModel?.adapter === 'mock'
+                  ? r('mock')
+                  : r('noClinicalQc')}
+            </span>
+          </div>
+          {inputs.data?.reasons.map((reason) => (
+            <p className="small muted" key={reason}>
+              {reason}
+            </p>
+          ))}
+          {inputs.error && <ErrorState error={inputs.error} retry={inputs.reload} />}
+        </section>
+      )}
       {m.warnings.map((w) => (
         <div className="inline-error" key={w}>
           {w}
@@ -417,17 +596,19 @@ export default function Workspace({
                       sequence={activeSeq}
                       view={view}
                       mask={mask}
+                      probability={probability && !!m.probability}
                       opacity={opacity}
                       color={color}
                       compare={compare}
                       split={split}
+                      onRetry={resource.reload}
                     />
                   ) : (
                     <div className="state no-volume">
                       <ScanLine size={46} />
                       <h2>{t('noImage')}</h2>
                       <p>{t('noImageDesc')}</p>
-                      <Link href="/studies/new" className="button">
+                      <Link href={`/studies/${id}`} className="button">
                         {t('upload')}
                       </Link>
                     </div>
@@ -548,7 +729,7 @@ export default function Workspace({
               )}
               <div className="viewer-footnote">
                 <span className="amber-dot" />
-                {m.mask ? t('reference') : t('noMask')}
+                {m.mask?.source ?? t('noMask')}
                 {preview && <Badge tone="amber">{t('previewOnly')}</Badge>}
               </div>
             </section>
@@ -592,22 +773,51 @@ export default function Workspace({
                   </p>
                 </div>
               </div>
-              {panel === 'dna' && <DNA m={m} />}{' '}
+              {panel === 'dna' && (
+                <DNA
+                  m={m}
+                  focus={(point) => {
+                    setView('multi');
+                    viewer.current?.focus(point);
+                  }}
+                />
+              )}{' '}
               {panel === 'trust' && (
                 <div className="pending-feature">
                   <Shield size={46} strokeWidth={1} />
-                  <Badge>{t('unavailable')}</Badge>
-                  <p>{t('trustReason')}</p>
+                  {m.probability ? (
+                    <>
+                      <Badge>{r('documentedProbability')}</Badge>
+                      <p>{m.probability.semantics}</p>
+                      <p className="small muted">{r('probabilityHelp')}</p>
+                      <p className="small">{m.trustmap.method ?? r('noUncertaintyMethod')}</p>
+                      {m.trustmap.limitations && (
+                        <p className="small muted">{m.trustmap.limitations}</p>
+                      )}
+                      <button
+                        className="button"
+                        aria-pressed={probability}
+                        onClick={() => setProbability(!probability)}
+                      >
+                        {r(probability ? 'hideProbability' : 'showProbability')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <Badge>{t('unavailable')}</Badge>
+                      <p>{t('trustReason')}</p>
+                    </>
+                  )}
                 </div>
               )}
               {panel === 'human' && (
                 <div className="pending-feature">
                   <UserRoundCheck size={46} strokeWidth={1} />
-                  <p>{t('humanWait')}</p>
-                  <button className="button" disabled>
-                    <LockKeyhole size={15} />
-                    {t('notImplemented')}
-                  </button>
+                  <p>{r('annotationHelp')}</p>
+                  <Link className="button" href="/annotations">
+                    {r('openEditor')}
+                    <ArrowUpRight size={15} />
+                  </Link>
                 </div>
               )}
               {panel === 'replay' && <Replay id={id} />}
@@ -721,24 +931,36 @@ export default function Workspace({
                 <Play size={17} />
               </span>
               <div>
-                <strong>{t('run')}</strong>
-                <p>{t('dryrun')}</p>
+                <strong>{selectedModel?.adapter === 'mock' ? t('run') : r('runSelected')}</strong>
+                <p>
+                  {selectedModel?.adapter === 'fixture'
+                    ? r('fixture')
+                    : selectedModel?.adapter === 'mock'
+                      ? t('dryrun')
+                      : r('modelOutput')}
+                </p>
               </div>
             </div>
             <div className="row">
-              {job && <Badge tone={job.status === 'failed' ? 'amber' : 'teal'}>{job.status}</Badge>}
+              {activeJob && (
+                <Badge tone={activeJob.status === 'failed' ? 'amber' : 'teal'}>
+                  {activeJob.status}
+                </Badge>
+              )}
               <button
                 className="button primary"
                 disabled={
                   !activeSeq ||
                   !selectedModel ||
+                  !inputs.data?.model_ready ||
+                  !canRun ||
                   jobBusy ||
-                  (!!job && !['completed', 'failed'].includes(job.status))
+                  (!!activeJob && !['completed', 'failed'].includes(activeJob.status))
                 }
                 onClick={() => void run()}
               >
                 {jobBusy ? <LoaderCircle className="spin" size={16} /> : <Play size={15} />}{' '}
-                {t('run')}
+                {selectedModel?.adapter === 'mock' ? t('run') : r('runSelected')}
               </button>
               <button
                 className="icon-button"
@@ -750,9 +972,9 @@ export default function Workspace({
               </button>
             </div>
           </div>
-          {job?.status_message && (
+          {activeJob?.status_message && (
             <p className="small muted" role="status">
-              {job.status_message}
+              {activeJob.status_message}
             </p>
           )}
           {jobError && (
@@ -760,6 +982,55 @@ export default function Workspace({
               {jobError}
             </div>
           )}
+          <details className="panel job-history">
+            <summary>
+              {r('jobHistory')} ({jobs.data?.length ?? 0})
+            </summary>
+            {jobs.data?.map((entry) => (
+              <div className="job-row" key={entry.job_id}>
+                <div>
+                  <strong>
+                    {entry.model_name} · {entry.model_version}
+                  </strong>
+                  <p className="muted small">
+                    {entry.status} · {entry.attempts} attempt(s)
+                  </p>
+                  {entry.status_message && <p className="small">{entry.status_message}</p>}
+                </div>
+                {entry.prediction_id && (
+                  <button
+                    className="button"
+                    onClick={() => {
+                      setPredictionId(entry.prediction_id!);
+                      setPreview(null);
+                    }}
+                  >
+                    {r('viewResult')}
+                  </button>
+                )}
+                {entry.status === 'failed' && canRun && (
+                  <button
+                    className="button"
+                    onClick={async () => {
+                      try {
+                        setJob(
+                          await api<Job>(`/inference-jobs/${entry.job_id}/retry`, {
+                            method: 'POST',
+                            headers: { 'Idempotency-Key': crypto.randomUUID() },
+                          }),
+                        );
+                        jobs.reload();
+                      } catch (error) {
+                        setJobError((error as Error).message);
+                      }
+                    }}
+                  >
+                    {r('retryJob')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </details>
           <div className="small muted workspace-help">{t('help')}</div>
         </>
       )}

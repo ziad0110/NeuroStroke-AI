@@ -1,0 +1,18 @@
+{
+  "contract_version": "1.0",
+  "study_id": "synthetic-example-study",
+  "job_id": "synthetic-example-job",
+  "model_version_id": "synthetic-example-model",
+  "weights_sha256": "56c63bf40bfca26100968e7cbc2baaa10f812835f94153b0d8c8602f8cca6cf4",
+  "input_sha256": {
+    "DWI": "bb98fa2ba36cef6f4ea3fb2db89167c7a4278b2737926892ac2016b91ce9bd60"
+  },
+  "mask_nii_gz_base64": "H4sIAAAAAAACCothZCAKMAMhCwMrAyMUogIBBgUw3WAPJBwg2MEBwkfGG5yhakCAiWHAAV7POxAn5oBNHUOetiEeo+FhMOzYABIYtatQAgAA",
+  "probability_nii_gz_base64": null,
+  "transforms": [],
+  "preprocessing_version": "synthetic-example-identity-v1",
+  "postprocessing_version": "synthetic-example-fixed-threshold-v1",
+  "warnings": [
+    "Synthetic wire-format example only. No AI model ran."
+  ]
+}

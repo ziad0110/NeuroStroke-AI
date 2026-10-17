@@ -25,7 +25,10 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { api } from '@/lib/api';
+import { api, type Account } from '@/lib/api';
+import { useResource } from '@/lib/use-resource';
+import { useProject } from '@/lib/project-context';
+import { useResearchText } from '@/lib/research-i18n';
 import { useLocale } from '@/lib/i18n';
 import { ResearchNotice } from './ui';
 const nav = [
@@ -41,6 +44,30 @@ const nav = [
   ['/reports', 'reports', FileChartColumn],
   ['/admin', 'admin', ShieldCheck],
 ] as const;
+function ProjectPicker() {
+  const me = useResource<Account>('/me');
+  const { projectId, selectProject } = useProject(me.data);
+  const r = useResearchText();
+  const router = useRouter();
+  if (!me.data?.projects.length) return null;
+  return (
+    <select
+      className="project-picker"
+      aria-label={r('activeProject')}
+      value={projectId}
+      onChange={(e) => {
+        selectProject(e.target.value);
+        router.push('/studies');
+      }}
+    >
+      {me.data.projects.map((project) => (
+        <option key={project.id} value={project.id}>
+          {project.name}
+        </option>
+      ))}
+    </select>
+  );
+}
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
@@ -137,6 +164,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <div className="topbar-actions">
+            {!publicPage && <ProjectPicker />}
             <span className="research-pill">
               <span className="live-dot" />
               {t('research')}

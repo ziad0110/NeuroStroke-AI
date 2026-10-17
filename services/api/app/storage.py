@@ -53,5 +53,18 @@ class PrivateStorage:
             return self.client().get_object(Bucket=self.cfg.s3_bucket, Key=key)["Body"].read()
         return self.path(key).read_bytes()
 
+    def delete(self, key):
+        self.path(key)
+        if self.cfg.storage_backend == "s3":
+            self.client().delete_object(Bucket=self.cfg.s3_bucket, Key=key)
+        else:
+            self.path(key).unlink(missing_ok=True)
+
+    def check(self):
+        if self.cfg.storage_backend == "s3":
+            self.client().head_bucket(Bucket=self.cfg.s3_bucket)
+        elif not self.root.is_dir():
+            raise RuntimeError("Private storage is unavailable")
+
 
 storage = PrivateStorage()

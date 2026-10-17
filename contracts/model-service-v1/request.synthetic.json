@@ -1,0 +1,77 @@
+{
+  "contract_version": "1.0",
+  "study_id": "synthetic-example-study",
+  "job_id": "synthetic-example-job",
+  "model_version_id": "synthetic-example-model",
+  "weights_sha256": "56c63bf40bfca26100968e7cbc2baaa10f812835f94153b0d8c8602f8cca6cf4",
+  "profile": {
+    "contract_version": "1.0",
+    "required_sequences": [
+      "DWI"
+    ],
+    "input_array_order": "ijk",
+    "spatial_units": "mm",
+    "output_grid": "source",
+    "labels": {
+      "background": 0,
+      "lesion": 1
+    },
+    "preprocessing_owner": "none",
+    "preprocessing_recipe": "synthetic-example-identity-v1; not a trained model",
+    "postprocessing_recipe": "synthetic-example-fixed-threshold-v1; not a clinical recipe",
+    "probability_semantics": null,
+    "uncertainty_method": null,
+    "calibration_limitations": null
+  },
+  "input_sha256": {
+    "DWI": "bb98fa2ba36cef6f4ea3fb2db89167c7a4278b2737926892ac2016b91ce9bd60"
+  },
+  "sequences": {
+    "DWI": {
+      "nii_gz_base64": "H4sIAAAAAAACCsWQrQ/CMBBHb3wkCMQEAoGYQJCAgASBIKEUBAKBQCAmEAgEIfwJSCQSiUROIieRSOQkEonklU6MhJA5rvntvWtuaTffkVSVZeUkL068PssV781tj4eyUcr2yQSDeMZURv5ePz9epdtT3+ZkXW8lumNfxNOQ2Qvexj34ICN8A4vQ1/b/nOireMj8Fe/gTfgkYzMDXTjX9k4BfQ2P8BvexRUUOCE7vAQX2t73TN8w78KIKDMHc3BK9ngZLs1ZzIf0TdyFdzI0Z8MCnJEDXoEr/QL7Mn+bUAIAAA==",
+      "geometry": {
+        "shape": [
+          3,
+          4,
+          5
+        ],
+        "spacing": [
+          2.0,
+          2.0,
+          3.0
+        ],
+        "affine": [
+          [
+            2.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            2.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            3.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "orientation": "RAS",
+        "units": "mm",
+        "sha256_input": "b1464d2adb78a1bcfabc37c0ce3b20cd9065efcb4048099c5b19788b3255b7c9",
+        "sha256_decompressed": "b1464d2adb78a1bcfabc37c0ce3b20cd9065efcb4048099c5b19788b3255b7c9",
+        "input_dtype": "float32"
+      }
+    }
+  }
+}

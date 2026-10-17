@@ -2,13 +2,17 @@
 import { use } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
-import { type Manifest } from '@/lib/api';
+import { type Manifest, type Account } from '@/lib/api';
+import { SequenceUpload } from '@/components/sequence-upload';
+import { useResearchText } from '@/lib/research-i18n';
 import { useResource } from '@/lib/use-resource';
 import { useLocale } from '@/lib/i18n';
 import { PageHeading, Loading, ErrorState, Badge } from '@/components/ui';
 export default function StudyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { t } = useLocale();
+  const text = useResearchText();
+  const me = useResource<Account>('/me');
   const r = useResource<Manifest>(`/studies/${id}/viewer-manifest`);
   if (r.loading) return <Loading />;
   if (r.error) return <ErrorState error={r.error} retry={r.reload} />;
@@ -46,6 +50,25 @@ export default function StudyPage({ params }: { params: Promise<{ id: string }> 
         ))}
         {!m.volumes.length && <p>{t('noImage')}</p>}
       </section>
+      <section className="panel detail-panel">
+        <h2>{text('inputReadiness')}</h2>
+        <p>
+          {text('fileValid')}: {m.readiness.file_validation} · {text('noClinicalQc')}
+        </p>
+        {m.warnings.map((warning) => (
+          <p className="inline-error" key={warning}>
+            {warning}
+          </p>
+        ))}
+      </section>
+      {me.data && (
+        <SequenceUpload
+          key={m.study.sequences.join(',')}
+          account={me.data}
+          study={m.study}
+          onComplete={r.reload}
+        />
+      )}
     </>
   );
 }

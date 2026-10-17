@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "ModelProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "required_sequences": {
+          "items": {
+            "enum": [
+              "DWI",
+              "ADC",
+              "FLAIR"
+            ],
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Required Sequences",
+          "type": "array"
+        },
+        "input_array_order": {
+          "const": "ijk",
+          "default": "ijk",
+          "title": "Input Array Order",
+          "type": "string"
+        },
+        "spatial_units": {
+          "const": "mm",
+          "default": "mm",
+          "title": "Spatial Units",
+          "type": "string"
+        },
+        "output_grid": {
+          "const": "source",
+          "default": "source",
+          "title": "Output Grid",
+          "type": "string"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Labels",
+          "type": "object"
+        },
+        "preprocessing_owner": {
+          "default": "service",
+          "enum": [
+            "service",
+            "none"
+          ],
+          "title": "Preprocessing Owner",
+          "type": "string"
+        },
+        "preprocessing_recipe": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Preprocessing Recipe",
+          "type": "string"
+        },
+        "postprocessing_recipe": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Postprocessing Recipe",
+          "type": "string"
+        },
+        "probability_semantics": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Probability Semantics"
+        },
+        "uncertainty_method": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uncertainty Method"
+        },
+        "calibration_limitations": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calibration Limitations"
+        }
+      },
+      "required": [
+        "required_sequences",
+        "preprocessing_recipe",
+        "postprocessing_recipe"
+      ],
+      "title": "ModelProfile",
+      "type": "object"
+    },
+    "ServiceGeometry": {
+      "additionalProperties": true,
+      "properties": {
+        "shape": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Shape",
+          "type": "array"
+        },
+        "spacing": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Spacing",
+          "type": "array"
+        },
+        "affine": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Affine",
+          "type": "array"
+        },
+        "orientation": {
+          "maxLength": 3,
+          "minLength": 3,
+          "title": "Orientation",
+          "type": "string"
+        },
+        "units": {
+          "const": "mm",
+          "title": "Units",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shape",
+        "spacing",
+        "affine",
+        "orientation",
+        "units"
+      ],
+      "title": "ServiceGeometry",
+      "type": "object"
+    },
+    "ServiceSequence": {
+      "additionalProperties": false,
+      "properties": {
+        "nii_gz_base64": {
+          "contentEncoding": "base64",
+          "minLength": 1,
+          "title": "Nii Gz Base64",
+          "type": "string"
+        },
+        "geometry": {
+          "$ref": "#/$defs/ServiceGeometry"
+        }
+      },
+      "required": [
+        "nii_gz_base64",
+        "geometry"
+      ],
+      "title": "ServiceSequence",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "study_id": {
+      "title": "Study Id",
+      "type": "string"
+    },
+    "job_id": {
+      "title": "Job Id",
+      "type": "string"
+    },
+    "model_version_id": {
+      "title": "Model Version Id",
+      "type": "string"
+    },
+    "weights_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Weights Sha256",
+      "type": "string"
+    },
+    "profile": {
+      "$ref": "#/$defs/ModelProfile"
+    },
+    "input_sha256": {
+      "additionalProperties": {
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "propertyNames": {
+        "enum": [
+          "DWI",
+          "ADC",
+          "FLAIR"
+        ]
+      },
+      "title": "Input Sha256",
+      "type": "object"
+    },
+    "sequences": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ServiceSequence"
+      },
+      "propertyNames": {
+        "enum": [
+          "DWI",
+          "ADC",
+          "FLAIR"
+        ]
+      },
+      "title": "Sequences",
+      "type": "object"
+    }
+  },
+  "required": [
+    "contract_version",
+    "study_id",
+    "job_id",
+    "model_version_id",
+    "weights_sha256",
+    "profile",
+    "input_sha256",
+    "sequences"
+  ],
+  "title": "ServiceInput",
+  "type": "object"
+}

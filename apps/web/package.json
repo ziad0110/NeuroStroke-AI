@@ -10,6 +10,7 @@
     "start": "node ../../scripts/start-web.mjs",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
+    "pretest:e2e": "node ../../scripts/wait-local.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {
