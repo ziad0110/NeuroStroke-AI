@@ -5,6 +5,7 @@ COPY apps/web/package.json apps/web/package.json
 RUN npm ci
 COPY apps/web apps/web
 COPY assets/anatomy/z-anatomy-brain assets/anatomy/z-anatomy-brain
+COPY assets/anatomy/mni-icbm152-2009c assets/anatomy/mni-icbm152-2009c
 COPY scripts/sync-anatomy-assets.mjs scripts/sync-anatomy-assets.mjs
 ENV API_INTERNAL_URL=http://api:8000
 RUN npm run build

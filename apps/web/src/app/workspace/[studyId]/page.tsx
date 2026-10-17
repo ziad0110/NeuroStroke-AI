@@ -4,15 +4,20 @@ export default async function WorkspacePage({
   searchParams,
 }: {
   params: Promise<{ studyId: string }>;
-  searchParams: Promise<{ mask_asset_id?: string }>;
+  searchParams: Promise<{ mask_asset_id?: string; scene?: string }>;
 }) {
   const { studyId } = await params;
   const query = await searchParams;
   return (
     <Workspace
-      key={`${studyId}:${query.mask_asset_id ?? ''}`}
+      key={`${studyId}:${query.mask_asset_id ?? ''}:${query.scene ?? ''}`}
       id={studyId}
       initialMaskId={query.mask_asset_id}
+      initialMode={
+        query.scene === 'interior' || query.scene === 'anatomy' || query.scene === 'mri'
+          ? query.scene
+          : undefined
+      }
     />
   );
 }

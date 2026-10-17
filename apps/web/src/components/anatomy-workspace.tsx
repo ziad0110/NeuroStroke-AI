@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useLocale } from '@/lib/i18n';
 import { Badge } from './ui';
+import Link from 'next/link';
+import { useAnatomyText } from '@/lib/anatomy-text';
 
 type Reference = {
   id: string;
@@ -41,6 +43,7 @@ const views = { obliqueView: [235, 20], sideView: [270, 12], topView: [270, 90] 
 
 export default function AnatomyWorkspace({ onStudy }: { onStudy: () => void }) {
   const { t } = useLocale();
+  const a = useAnatomyText();
   const canvas = useRef<HTMLCanvasElement>(null);
   const nvRef = useRef<Niivue | null>(null);
   const [reference, setReference] = useState<Reference | null>(null);
@@ -379,6 +382,9 @@ export default function AnatomyWorkspace({ onStudy }: { onStudy: () => void }) {
             <ScanLine size={16} />
             {t('backToMri')}
           </button>
+          <Link className="button primary" href="/anatomy">
+            {a('inside')}
+          </Link>
         </div>
         <div className="anatomy-source">
           <h3>{t('referenceSource')}</h3>

@@ -1,0 +1,79 @@
+{
+  "id": "mni-icbm152-2009c-sym",
+  "name": "MNI ICBM152 nonlinear symmetric 2009c T1w",
+  "content": "Human MRI-derived population-average healthy anatomical template. Not a single patient, stroke case, AI prediction or synthetic analytic phantom.",
+  "source_url": "https://www.mcgill.ca/bic/software/tools-data-analysis/anatomical-mri/atlases/icbm152-non-linear-2009",
+  "download_url": "https://www.bic.mni.mcgill.ca/~vfonov/icbm/2009/mni_icbm152_nlin_sym_09c_nifti.zip",
+  "archive_sha256": "ed981b4611ddd797a22f539035979723ecb1badebd06dcd85df149b5ef00890d",
+  "archive_bytes": 57583823,
+  "members": [
+    {
+      "member": "mni_icbm152_nlin_sym_09c/mni_icbm152_t1_tal_nlin_sym_09c.nii",
+      "sha256": "93359ab97c1c027376397612a9b6c30e95406c15bf8695bd4a8efcb2064eaa34",
+      "bytes": 17060394
+    },
+    {
+      "member": "mni_icbm152_nlin_sym_09c/mni_icbm152_t1_tal_nlin_sym_09c_mask.nii",
+      "sha256": "27b30156598d900b74931bb7d88e7c8eaf73071fd87433055bc25509fe4a7c68",
+      "bytes": 17060394
+    }
+  ],
+  "licence_path": "COPYING.txt",
+  "licence_sha256": "5915d16f84d99c3cedc8290b09da72f6f92e5dde1ba1c9859ee186aa952b66a4",
+  "attribution": "Louis Collins / McConnell Brain Imaging Centre / Montreal Neurological Institute / McGill University; Fonov et al. (2009, 2011)",
+  "citations": [
+    "https://doi.org/10.1016/j.neuroimage.2010.07.033",
+    "https://doi.org/10.1016/S1053-8119(09)70884-5"
+  ],
+  "derivative": {
+    "path": "t1-brain.nii.gz",
+    "sha256": "d5e6aeafed5bc3f9b9ac33da48ebe0e2fa99e10a335f35f8d81215f75ad1449a",
+    "bytes": 1649203,
+    "shape": [
+      193,
+      229,
+      193
+    ],
+    "spacing_mm": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "affine": [
+      [
+        1.0,
+        0.0,
+        0.0,
+        -96.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        -132.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        -78.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "orientation": "RAS",
+    "input_intensity_max": 98.5586044389056,
+    "window": [
+      0,
+      255
+    ],
+    "processing": "Apply published binary brain mask; round T1/max(T1)*255 to uint8. Preserve shape, affine and 1 mm sampling. No interpolation, AI, invented anatomy or lesion.",
+    "registered_to_study": false,
+    "registered_to_z_anatomy": false,
+    "used_for_measurements": false
+  }
+}

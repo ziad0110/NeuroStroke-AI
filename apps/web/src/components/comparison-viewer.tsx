@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Niivue } from '@niivue/niivue';
 import { api, type Manifest } from '@/lib/api';
 import { useResearchText } from '@/lib/research-i18n';
+import { useAnatomyText } from '@/lib/anatomy-text';
+import { useLocale } from '@/lib/i18n';
 
 export default function ComparisonViewer({
   studyId,
@@ -14,6 +16,9 @@ export default function ComparisonViewer({
   secondId: string;
 }) {
   const r = useResearchText();
+  const a = useAnatomyText();
+  const { locale } = useLocale();
+  const [synthetic, setSynthetic] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const instance = useRef<Niivue | null>(null);
   const [first, setFirst] = useState(true);
@@ -39,6 +44,7 @@ export default function ComparisonViewer({
           api<Manifest>(`/studies/${studyId}/viewer-manifest?mask_asset_id=${secondId}`),
         ]);
         if (disposed || !canvas.current) return;
+        setSynthetic(a.study.is_demo);
         if (!a.aligned || !b.aligned || !a.mask || !b.mask || !a.volumes.length)
           throw new Error('MRI and both masks must share a voxel grid for an overlay');
         nv = new Niivue({
@@ -108,6 +114,11 @@ export default function ComparisonViewer({
         data-ready={ready}
       >
         <canvas key={attempt} ref={canvas} aria-label={r('compareMasks')} />
+        {ready && (
+          <div className="volume-origin-label" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+            {synthetic ? a('phantom') : a('uploaded')}
+          </div>
+        )}
         {!ready && !error && (
           <div className="canvas-status" role="status">
             {r('loadingImage')}

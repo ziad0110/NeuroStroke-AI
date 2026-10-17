@@ -4,6 +4,7 @@ import type { Niivue } from '@niivue/niivue';
 import { api, type Manifest } from '@/lib/api';
 import { useLocale } from '@/lib/i18n';
 import { useResearchText } from '@/lib/research-i18n';
+import { useAnatomyText } from '@/lib/anatomy-text';
 import { LoaderCircle, AlertCircle } from 'lucide-react';
 export type View = 'axial' | 'sagittal' | 'coronal' | 'multi' | 'render';
 export type ViewerHandle = {
@@ -31,6 +32,8 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
 ) {
   const { t } = useLocale();
   const r = useResearchText();
+  const a = useAnatomyText();
+  const { locale } = useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
   const original = useRef<HTMLCanvasElement>(null);
   const instance = useRef<Niivue | null>(null);
@@ -259,6 +262,9 @@ export default forwardRef<ViewerHandle, Props>(function MriViewer(
           <span className="compare-label right">{t('reference')}</span>
         </>
       )}
+      <div className="volume-origin-label" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+        {manifest.study.is_demo ? a('phantom') : a('uploaded')}
+      </div>
       {loading && (
         <div className="viewer-state" role="status">
           <LoaderCircle className="spin" />

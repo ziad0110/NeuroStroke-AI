@@ -30,9 +30,11 @@ import { useResource } from '@/lib/use-resource';
 import { useProject } from '@/lib/project-context';
 import { useResearchText } from '@/lib/research-i18n';
 import { useLocale } from '@/lib/i18n';
+import { useAnatomyText } from '@/lib/anatomy-text';
 import { ResearchNotice } from './ui';
 const nav = [
   ['/workspace', 'workspace', BrainCircuit],
+  ['/anatomy', 'anatomy', BrainCircuit],
   ['/dashboard', 'dashboard', PanelsTopLeft],
   ['/studies', 'studies', Files],
   ['/datasets', 'datasets', Database],
@@ -72,12 +74,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const { t, theme, toggleLocale, toggleTheme } = useLocale();
+  const a = useAnatomyText();
   const [menu, setMenu] = useState(false);
   const publicPage = path === '/' || path === '/login';
   const name = path.startsWith('/workspace')
     ? t('workspace')
     : nav.find((n) => path.startsWith(n[0]))
-      ? t(nav.find((n) => path.startsWith(n[0]))![1])
+      ? path.startsWith('/anatomy')
+        ? a('explorer')
+        : t(nav.find((n) => path.startsWith(n[0]))![1])
       : t('settings');
   return (
     <div className={publicPage ? 'public-shell' : 'app-shell'}>
@@ -110,7 +115,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 key={href}
               >
                 <Icon size={18} />
-                <span>{t(key)}</span>
+                <span>{href === '/anatomy' ? a('explorer') : t(key)}</span>
                 {path.startsWith(href) && <span className="nav-dot" />}
               </Link>
             ))}

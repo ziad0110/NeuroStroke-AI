@@ -39,6 +39,7 @@ import {
 } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
 import { useLocale } from '@/lib/i18n';
+import { useAnatomyText } from '@/lib/anatomy-text';
 import { useResearchText } from '@/lib/research-i18n';
 import { Loading, ErrorState, Badge } from './ui';
 import { LesionComponents } from './lesion-components';
@@ -48,6 +49,11 @@ const AnatomyWorkspace = dynamic(() => import('./anatomy-workspace'), {
   ssr: false,
   loading: () => <Loading />,
 });
+const ReferenceMri = dynamic(() => import('./reference-mri'), {
+  ssr: false,
+  loading: () => <Loading />,
+});
+type SceneMode = 'mri' | 'anatomy' | 'interior';
 type Panel = 'dna' | 'trust' | 'challenge' | 'human' | 'replay';
 function Workflow({
   manifest,
@@ -236,13 +242,16 @@ export default function Workspace({
   id,
   initialView = 'axial',
   initialMaskId = '',
+  initialMode,
 }: {
   id: string;
   initialView?: View;
   initialMaskId?: string;
+  initialMode?: SceneMode;
 }) {
   const { t } = useLocale();
   const r = useResearchText();
+  const a = useAnatomyText();
   const [predictionId, setPredictionId] = useState('');
   const [maskId, setMaskId] = useState(initialMaskId);
   const [modelId, setModelId] = useState('');
@@ -268,8 +277,8 @@ export default function Workspace({
   const viewer = useRef<ViewerHandle>(null);
   const [sequence, setSequence] = useState('DWI');
   const [view, setView] = useState<View>(initialView);
-  const [viewerMode, setViewerMode] = useState<'mri' | 'anatomy'>(
-    initialView === 'render' ? 'anatomy' : 'mri',
+  const [viewerMode, setViewerMode] = useState<SceneMode>(
+    initialMode ?? (initialView === 'render' ? 'anatomy' : 'mri'),
   );
   const [mask, setMask] = useState(true);
   const [probability, setProbability] = useState(false);
@@ -286,9 +295,12 @@ export default function Workspace({
   const [gain, setGain] = useState(1);
   const [seed, setSeed] = useState(42);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
-  function switchMode(mode: 'mri' | 'anatomy') {
+  function switchMode(mode: SceneMode) {
     setPreview(null);
     setViewerMode(mode);
+    const url = new URL(window.location.href);
+    url.searchParams.set('scene', mode);
+    window.history.replaceState(null, '', url);
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -387,6 +399,9 @@ export default function Workspace({
   ] as const;
   return (
     <div className="workspace">
+      {viewerMode === 'mri' && (
+        <AnatomyInvitation synthetic={m.study.is_demo} onExplore={() => switchMode('interior')} />
+      )}
       <div className="workspace-heading">
         <div>
           <div className="eyebrow">
@@ -516,25 +531,36 @@ export default function Workspace({
           {w}
         </div>
       ))}
-      <div className="workspace-view-switch" role="group" aria-label={t('workspace')}>
+      <div
+        id="stroke-view-mode"
+        className="workspace-view-switch"
+        role="group"
+        aria-label={t('workspace')}
+      >
         <button aria-pressed={viewerMode === 'mri'} onClick={() => switchMode('mri')}>
           <ScanLine size={17} />
           {t('mriMode')}
+        </button>
+        <button aria-pressed={viewerMode === 'interior'} onClick={() => switchMode('interior')}>
+          <ScanLine size={17} />
+          {a('inside')}
         </button>
         <button aria-pressed={viewerMode === 'anatomy'} onClick={() => switchMode('anatomy')}>
           <Layers3 size={17} />
           {t('anatomy')}
         </button>
         <span>
-          {viewerMode === 'anatomy'
+          {viewerMode !== 'mri'
             ? t('generalReference')
             : m.study.is_demo
               ? t('demo')
               : t('research')}
         </span>
       </div>
-      <div className="workspace-grid">
-        {viewerMode === 'anatomy' ? (
+      <div className={viewerMode === 'interior' ? '' : 'workspace-grid'}>
+        {viewerMode === 'interior' ? (
+          <ReferenceMri />
+        ) : viewerMode === 'anatomy' ? (
           <AnatomyWorkspace onStudy={() => switchMode('mri')} />
         ) : (
           <>
@@ -545,6 +571,13 @@ export default function Workspace({
                   <h2>StrokeLens</h2>
                   <span className="viewer-live">NIfTI / WebGL2</span>
                 </div>
+                <button
+                  className="button viewer-interior-button"
+                  onClick={() => switchMode('interior')}
+                >
+                  <Layers3 size={16} />
+                  {a('inside')}
+                </button>
                 <Link href={`/studies/${id}`} className="text-link small">
                   {t('details')}
                   <ArrowUpRight size={13} />
@@ -1034,6 +1067,29 @@ export default function Workspace({
           <div className="small muted workspace-help">{t('help')}</div>
         </>
       )}
+    </div>
+  );
+}
+
+function AnatomyInvitation({
+  synthetic,
+  onExplore,
+}: {
+  synthetic: boolean;
+  onExplore: () => void;
+}) {
+  const a = useAnatomyText();
+  return (
+    <div className="anatomy-invitation">
+      <Info size={20} />
+      <div>
+        <strong>{a('invitation')}</strong>
+        <p>{synthetic ? a('testExplanation') : a('sliceExplanation')}</p>
+      </div>
+      <button className="button" onClick={onExplore}>
+        {a('open')}
+        <ArrowUpRight size={16} />
+      </button>
     </div>
   );
 }
