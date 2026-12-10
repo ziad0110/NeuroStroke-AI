@@ -1,0 +1,60 @@
+{
+  "review_date": "2026-10-26",
+  "meeting_date": "2026-10-27",
+  "timezone": "Asia/Aden",
+  "api_tests": {
+    "passed": 34,
+    "seconds": 61.45,
+    "backend": "isolated SQLite",
+    "warnings": 1
+  },
+  "checks_passed": [
+    "TypeScript",
+    "ESLint",
+    "Ruff"
+  ],
+  "checks_not_rerun": [
+    "production build",
+    "full browser E2E",
+    "Docker full stack"
+  ],
+  "screenshot_origin": "Existing repository screenshots; synthetic phantom; not model accuracy evidence",
+  "public_features": "Proposal only; no website was published or changed for this presentation",
+  "proposed_name": "بصيرة | Basira Stroke",
+  "current_implementation_name": "NeuroStroke AI",
+  "university": "جامعة الرازي",
+  "specialization": "ذكاء اصطناعي",
+  "supervisor": "الدكتور ابراهيم سنان",
+  "team": [
+    "زياد الزهيري",
+    "رياض الحوصلي",
+    "طارق ثامر",
+    "عبدالرحمن الأنسي",
+    "صقر البرش"
+  ],
+  "models_by_adapter": {
+    "fixture": 1,
+    "mock": 1
+  },
+  "predictions_by_source": {
+    "mock": 27,
+    "synthetic_fixture": 28
+  },
+  "evaluation_records": 0,
+  "experiment_runs_by_adapter": {
+    "fixture": 12
+  },
+  "dataset": {
+    "subjects": 250,
+    "first_subject": "sub-strokecase0001",
+    "last_subject": "sub-strokecase0250",
+    "nifti_files": 1000,
+    "mask_files": 250,
+    "png_files": 250,
+    "json_files": 433,
+    "entries": 1686,
+    "uncompressed_bytes": 27734068698,
+    "files_over_default_96_mib_limit": 150,
+    "archive_extracted": false
+  }
+}

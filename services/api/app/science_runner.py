@@ -254,7 +254,7 @@ def compute_trustmap(prob_assets, ref_mask_asset=None, params=None):
         return res, p_bytes, u_bytes
 
 
-def compute_temporal_evolution(t1_asset, t2_asset, time_interval_days=None):
+def compute_temporal_evolution(t1_asset, t2_asset, time_interval_days=None, allow_world_resampling=False):
     cfg = settings()
     private = cfg.storage_root.resolve().parent / "quarantine"
     private.mkdir(parents=True, exist_ok=True)
@@ -273,7 +273,10 @@ def compute_temporal_evolution(t1_asset, t2_asset, time_interval_days=None):
             raise HTTPException(409, "Follow-up mask asset checksum mismatch")
         (folder / "second.nii.gz").write_bytes(second_content)
 
-        params = {"time_interval_days": time_interval_days}
+        params = {
+            "time_interval_days": time_interval_days,
+            "allow_world_resampling": bool(allow_world_resampling),
+        }
         (folder / "params.json").write_text(json.dumps(params), encoding="utf-8")
 
         try:
@@ -303,10 +306,14 @@ def compute_temporal_evolution(t1_asset, t2_asset, time_interval_days=None):
             or not (folder / "result.json").is_file()
             or not (folder / "evolution_map.nii.gz").is_file()
         ):
-            err_msg = result.stderr.decode("utf-8", errors="ignore").strip()
-            raise HTTPException(
-                422, f"Temporal evolution analysis failed validation or resource limits: {err_msg}"
-            )
+            detail = "Temporal evolution analysis failed validation or resource limits"
+            try:
+                err_payload = json.loads(result.stdout.decode("utf-8", errors="ignore").strip() or "{}")
+                if isinstance(err_payload, dict) and err_payload.get("error"):
+                    detail = str(err_payload["error"])[:240]
+            except ValueError:
+                pass
+            raise HTTPException(422, detail)
 
         payload = json.loads((folder / "result.json").read_text(encoding="utf-8"))
         map_bytes = (folder / "evolution_map.nii.gz").read_bytes()

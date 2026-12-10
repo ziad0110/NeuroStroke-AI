@@ -1,15 +1,49 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
-import { api, type Account, type Study } from '@/lib/api';
+import { api, type Account, type Model, type Study } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
 import { useResearchText } from '@/lib/research-i18n';
 import { useProject } from '@/lib/project-context';
-import { downloadJson } from '@/lib/research-api';
+import { downloadJson, stripSignedUrls } from '@/lib/research-api';
 import { Badge, ErrorState, Loading } from './ui';
 import { StudyPicker } from './study-picker';
 
 const ChallengeViewer = dynamic(() => import('./challenge-viewer'), { ssr: false });
+
+export type RobustnessRunRecord = {
+  id: string;
+  evaluated_at: string;
+  model_version_id: string;
+  model_name: string;
+  model_version: string;
+  adapter: string;
+  is_synthetic_adapter: boolean;
+  perturbed_mask_asset_id: string;
+  perturbed_mask_sha256: string;
+  baseline_mask_asset_id: string | null;
+  reference_mask_asset_id: string | null;
+  baseline_vs_perturbed: {
+    dice: number | null;
+    iou: number | null;
+    hd95_mm: number | null;
+    volume_drift_ml: number | null;
+  } | null;
+  perturbed_vs_reference: {
+    dice: number | null;
+    iou: number | null;
+    hd95_mm: number | null;
+    volume_difference_ml: number | null;
+  } | null;
+  baseline_vs_reference: {
+    dice: number | null;
+    iou: number | null;
+    hd95_mm: number | null;
+  } | null;
+  dice_drop: number | null;
+  hd95_delta_mm: number | null;
+  note: string;
+};
 
 export type ChallengeRecord = {
   id: string;
@@ -20,6 +54,7 @@ export type ChallengeRecord = {
   variant_asset_id: string;
   parameters: {
     pipeline_version: string;
+    physics_domain?: string;
     recipe: string;
     seed: number;
     parameters: Record<string, unknown>;
@@ -32,6 +67,7 @@ export type ChallengeRecord = {
     variant_stats: { mean: number; min: number; max: number };
     variant_sha256?: string;
     geometry?: Record<string, unknown>;
+    robustness_runs?: RobustnessRunRecord[];
   };
   created_by: string;
   created_at: string;
@@ -50,24 +86,29 @@ type RecipeType =
 
 export function ChallengeLab({ account, id }: { account: Account; id?: string }) {
   const { projectId, project } = useProject(account);
+  const writable = project ? ['admin', 'researcher', 'ml_engineer'].includes(project.role) : false;
   if (id) {
-    return <ChallengeDetail id={id} />;
+    return <ChallengeDetail id={id} projectId={projectId} writable={writable} />;
   }
   if (!project) return null;
-  return (
-    <ChallengeDashboard
-      projectId={projectId}
-      writable={['admin', 'researcher', 'ml_engineer'].includes(project.role)}
-    />
-  );
+  return <ChallengeDashboard projectId={projectId} writable={writable} />;
 }
 
-function ChallengeDetail({ id }: { id: string }) {
+function ChallengeDetail({
+  id,
+  projectId,
+  writable,
+}: {
+  id: string;
+  projectId: string;
+  writable: boolean;
+}) {
   const r = useResearchText();
   const resource = useResource<ChallengeRecord>(`/challenges/${id}`);
+  const [override, setOverride] = useState<ChallengeRecord | null>(null);
   if (resource.loading) return <Loading />;
   if (resource.error) return <ErrorState error={resource.error} retry={resource.reload} />;
-  const row = resource.data!;
+  const row = override && override.id === id ? override : resource.data!;
 
   return (
     <section className="panel detail-panel">
@@ -86,13 +127,162 @@ function ChallengeDetail({ id }: { id: string }) {
         <ChallengeViewer inputUrl={row.input_url} variantUrl={row.variant_url} />
       )}
       <ChallengeMetricsCard parameters={row.parameters} />
+      <ChallengeRobustnessSection
+        challenge={row}
+        projectId={projectId}
+        writable={writable}
+        onUpdated={(updated) => setOverride(updated)}
+      />
       <details className="provenance">
         <summary>
           {r('details')} · {row.parameters.pipeline_version}
         </summary>
-        <pre>{JSON.stringify(row, null, 2)}</pre>
+        <pre>{JSON.stringify(stripSignedUrls(row), null, 2)}</pre>
       </details>
     </section>
+  );
+}
+
+function ChallengeRobustnessSection({
+  challenge,
+  projectId,
+  writable,
+  onUpdated,
+}: {
+  challenge: ChallengeRecord;
+  projectId: string;
+  writable: boolean;
+  onUpdated: (updated: ChallengeRecord) => void;
+}) {
+  const models = useResource<Model[]>('/models');
+  const [modelId, setModelId] = useState('');
+  const [running, setRunning] = useState(false);
+  const [evalError, setEvalError] = useState<string | null>(null);
+
+  const eligibleModels = (models.data ?? []).filter(
+    (m) =>
+      m.project_id === projectId &&
+      m.adapter !== 'mock' &&
+      m.status === 'ready' &&
+      m.required_sequences.includes(challenge.sequence),
+  );
+  const selectedModelId = modelId || eligibleModels[0]?.id || '';
+  const runs = challenge.parameters.robustness_runs ?? [];
+
+  const handleEvaluate = async () => {
+    if (!selectedModelId) return;
+    setRunning(true);
+    setEvalError(null);
+    try {
+      const res = await api<{ challenge: ChallengeRecord; robustness: RobustnessRunRecord }>(
+        `/challenges/${challenge.id}/evaluate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ model_version_id: selectedModelId }),
+        },
+      );
+      onUpdated(res.challenge);
+    } catch (err) {
+      setEvalError((err as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="metrics-card" data-testid="challenge-robustness-card">
+      <h3>Model Robustness Evaluation</h3>
+      {writable && (
+        <div className="row wrap gap-2 align-end" style={{ marginBottom: '0.75rem' }}>
+          <div className="form-group">
+            <label htmlFor={`robust-model-${challenge.id}`}>Model version</label>
+            <select
+              id={`robust-model-${challenge.id}`}
+              className="select"
+              value={selectedModelId}
+              onChange={(e) => setModelId(e.target.value)}
+            >
+              {eligibleModels.length === 0 ? (
+                <option value="">No active compatible model for {challenge.sequence}</option>
+              ) : (
+                eligibleModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.version}) · {m.adapter}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={running || !selectedModelId}
+            onClick={handleEvaluate}
+            data-testid="evaluate-challenge-robustness-btn"
+          >
+            {running ? 'Evaluating robustness…' : 'Evaluate model robustness'}
+          </button>
+        </div>
+      )}
+      {evalError && <p className="error-message">{evalError}</p>}
+      {runs.length > 0 ? (
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Perturbed Dice</th>
+                <th>Dice Drop</th>
+                <th>HD95 Δ (mm)</th>
+                <th>Stability Dice</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.id}>
+                  <td>
+                    <strong>{run.model_name}</strong>{' '}
+                    <span className="small muted">v{run.model_version}</span>
+                  </td>
+                  <td className="mono">
+                    {run.perturbed_vs_reference?.dice !== null &&
+                    run.perturbed_vs_reference?.dice !== undefined
+                      ? run.perturbed_vs_reference.dice.toFixed(4)
+                      : '—'}
+                  </td>
+                  <td className="mono">
+                    {run.dice_drop !== null ? run.dice_drop.toFixed(4) : '—'}
+                  </td>
+                  <td className="mono">
+                    {run.hd95_delta_mm !== null ? run.hd95_delta_mm.toFixed(2) : '—'}
+                  </td>
+                  <td className="mono">
+                    {run.baseline_vs_perturbed?.dice !== null &&
+                    run.baseline_vs_perturbed?.dice !== undefined
+                      ? run.baseline_vs_perturbed.dice.toFixed(4)
+                      : '—'}
+                  </td>
+                  <td>
+                    <Badge tone={run.is_synthetic_adapter ? 'amber' : 'teal'}>
+                      {run.is_synthetic_adapter ? 'Synthetic fixture' : 'HTTP model'}
+                    </Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="small muted" style={{ marginTop: '0.5rem' }}>
+            {runs[0].note}
+          </p>
+        </div>
+      ) : (
+        <p className="small muted">
+          Run a registered model on this perturbed volume to quantify segmentation Dice drop and
+          boundary stability.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -397,6 +587,15 @@ function ChallengeDashboard({ projectId, writable }: { projectId: string; writab
             />
           )}
           <ChallengeMetricsCard parameters={activeChallenge.parameters} />
+          <ChallengeRobustnessSection
+            challenge={activeChallenge}
+            projectId={projectId}
+            writable={writable}
+            onUpdated={(updated) => {
+              setActiveChallenge(updated);
+              list.reload();
+            }}
+          />
         </section>
       )}
 

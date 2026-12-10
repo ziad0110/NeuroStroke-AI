@@ -83,7 +83,8 @@ async def request_controls(request: Request, call_next):
     rejected = None
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
-        if origin and origin not in cfg.allowed_origins.split(","):
+        allowed_origins = {o.strip() for o in cfg.allowed_origins.split(",") if o.strip()}
+        if origin and origin not in allowed_origins:
             rejected = (403, "Origin not permitted")
         else:
             rejected = await run_in_threadpool(consume, request, attempts, rate_lock)
@@ -193,6 +194,8 @@ def demo_login(response: Response, db: Session = Depends(get_db)):
     if not cfg.demo_mode:
         raise HTTPException(403, "Demo access is disabled")
     user = db.scalar(select(User).where(User.email == "demo@neurostroke.invalid"))
+    if not user or not user.is_active:
+        raise HTTPException(503, "Demo account is unavailable; seed the database or check configuration")
     return session_response(response, user)
 
 
@@ -429,7 +432,7 @@ def manifest(
     images = [a for a in assets if a.purpose == "raw_image"]
     mask = next((a for a in assets if a.purpose == "mask"), None)
     prediction, probability = None, None
-    source = "Synthetic reference ? not AI output"
+    source = "Synthetic reference — not AI output"
     if prediction_id:
         prediction = owned(db, user, Prediction, prediction_id)
         if prediction.study_id != ident:
@@ -439,9 +442,9 @@ def manifest(
             db.get(Asset, prediction.probability_asset_id) if prediction.probability_asset_id else None
         )
         source = (
-            "Synthetic integration fixture ? no AI"
+            "Synthetic integration fixture — no AI"
             if prediction.source == "synthetic_fixture"
-            else "Model output ? research use only"
+            else "Model output — research use only"
         )
     if mask_asset_id:
         if prediction_id:
@@ -466,11 +469,18 @@ def manifest(
     trust_unc_asset = db.get(Asset, latest_trustmap.uncertainty_asset_id) if latest_trustmap else None
 
     semantics = prediction.provenance.get("profile", {}) if prediction else {}
-    if latest_trustmap and trust_prob_asset:
+    has_prediction_prob = bool(prediction and probability and semantics.get("probability_semantics"))
+    use_trustmap_prob = bool(latest_trustmap and trust_prob_asset and not has_prediction_prob)
+    if use_trustmap_prob:
         probability = trust_prob_asset
         documented_probability = True
+        is_surrogate = bool(latest_trustmap.provenance.get("surrogate_binary_input"))
         semantics = {
-            "probability_semantics": f"Calibrated voxel probability [{latest_trustmap.method}]",
+            "probability_semantics": (
+                f"Surrogate boundary field [{latest_trustmap.method}] — derived from binary mask, not model logits"
+                if is_surrogate
+                else f"Calibrated voxel probability [{latest_trustmap.method}]"
+            ),
             "uncertainty_method": latest_trustmap.method,
             "calibration_limitations": "Research Use Only: Empirical validation probabilities, not clinical certainty.",
         }
@@ -538,6 +548,9 @@ def manifest(
             if latest_trustmap
             else [],
             "compartments": latest_trustmap.compartment_breakdown if latest_trustmap else None,
+            "surrogate_binary_input": bool(latest_trustmap.provenance.get("surrogate_binary_input"))
+            if latest_trustmap
+            else False,
             "uncertainty_url": file_link(trust_unc_asset, user)
             if (latest_trustmap and trust_unc_asset and aligned)
             else None,
@@ -667,3 +680,9 @@ app.include_router(science_router)
 from .routes_reports import router as reports_router  # noqa: E402
 
 app.include_router(reports_router)
+from .routes_patient import router as patient_router  # noqa: E402
+
+app.include_router(patient_router)
+from .routes_multi_agent import router as multi_agent_router  # noqa: E402
+
+app.include_router(multi_agent_router)

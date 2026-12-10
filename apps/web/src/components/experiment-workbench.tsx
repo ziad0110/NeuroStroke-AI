@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { TermHelp } from './feature-help';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Trophy, Play, Download, ExternalLink, Plus, GitCompare } from 'lucide-react';
 import { api, type Account } from '@/lib/api';
@@ -215,18 +216,50 @@ function ExperimentDashboard({
           split: runSplit,
           parameters: {},
           training_exclusion_confirmed: attestationConfirmed,
+          async_mode: true,
         }),
       });
       setSelectedRun(res);
-      experimentRuns.reload();
-      leaderboard.reload();
-      experiments.reload();
+      if (res.status === 'completed' || res.status === 'failed') {
+        experimentRuns.reload();
+        leaderboard.reload();
+        experiments.reload();
+      }
     } catch (err) {
       setRunError((err as Error).message);
     } finally {
       setRunBusy(false);
     }
   };
+
+  // Poll asynchronous batch runs until completion or failure
+  const reloadRuns = experimentRuns.reload;
+  const reloadLeaderboard = leaderboard.reload;
+  const reloadExperiments = experiments.reload;
+  const pollingRunId =
+    selectedRun && ['queued', 'running'].includes(selectedRun.status) ? selectedRun.id : null;
+  useEffect(() => {
+    if (!pollingRunId) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const updated = await api<ExperimentRunRecord>(`/experiment-runs/${pollingRunId}`);
+        if (cancelled) return;
+        setSelectedRun(updated);
+        if (updated.status === 'completed' || updated.status === 'failed') {
+          reloadRuns();
+          reloadLeaderboard();
+          reloadExperiments();
+        }
+      } catch {
+        /* keep polling briefly if a transient proxy hiccup occurs */
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pollingRunId, reloadRuns, reloadLeaderboard, reloadExperiments]);
 
   if (experiments.loading || snapshots.loading) return <Loading />;
   if (experiments.error) return <ErrorState error={experiments.error} retry={experiments.reload} />;
@@ -581,6 +614,20 @@ function ExperimentDashboard({
               <Badge tone="neutral">
                 {selectedRun.model_name} v{selectedRun.model_version} ({selectedRun.split})
               </Badge>
+              <Badge
+                tone={
+                  selectedRun.status === 'completed'
+                    ? 'teal'
+                    : selectedRun.status === 'failed'
+                      ? 'amber'
+                      : 'neutral'
+                }
+              >
+                {selectedRun.status}
+              </Badge>
+              {Boolean(selectedRun.provenance?.synthetic_self_reference_check) && (
+                <Badge tone="amber">{r('syntheticMetrics')}</Badge>
+              )}
             </div>
             <button
               type="button"
@@ -602,7 +649,10 @@ function ExperimentDashboard({
               </span>
             </div>
             <div className="metric-box">
-              <span className="small muted">Mean Dice</span>
+              <span className="small muted">
+                Mean Dice
+                <TermHelp term="dice" />
+              </span>
               <span className="metric-val text-success">
                 {selectedRun.aggregated_metrics.dice.mean !== null
                   ? selectedRun.aggregated_metrics.dice.mean.toFixed(4)
@@ -621,7 +671,10 @@ function ExperimentDashboard({
               </span>
             </div>
             <div className="metric-box">
-              <span className="small muted">HD95 Distance</span>
+              <span className="small muted">
+                HD95 Distance
+                <TermHelp term="hd95" />
+              </span>
               <span className="metric-val">
                 {typeof selectedRun.aggregated_metrics.hd95_mm?.mean === 'number'
                   ? `${selectedRun.aggregated_metrics.hd95_mm.mean.toFixed(2)} mm`

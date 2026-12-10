@@ -1,0 +1,34 @@
+{
+  "archive": "data/datasets/isles-2022/isles-2022-brain-stoke-dataset.zip",
+  "subjects": 250,
+  "image_volumes": 750,
+  "volumes_by_modality": {
+    "DWI": 250,
+    "ADC": 250,
+    "FLAIR": 250
+  },
+  "mask_volumes": 250,
+  "nifti_files": 1000,
+  "derived_png_files": 250,
+  "mask_label_values_after_header_scaling": [
+    0.0,
+    0.9999999997671694,
+    1.0
+  ],
+  "effective_segmentation_labels": [
+    0,
+    1
+  ],
+  "label_tolerance": 1e-06,
+  "subjects_with_nonzero_lesion_mask": 247,
+  "subjects_with_empty_mask": 3,
+  "empty_mask_subject_ids": [
+    "sub-strokecase0150",
+    "sub-strokecase0151",
+    "sub-strokecase0170"
+  ],
+  "image_volumes_for_nonzero_mask_subjects": 741,
+  "image_volumes_for_empty_mask_subjects": 9,
+  "interpretation": "Nonzero/empty mask counts describe lesion annotation presence, not independently verified diagnostic classes. An empty mask does not establish a healthy subject.",
+  "patient_split_created": false
+}

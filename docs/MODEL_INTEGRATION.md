@@ -1,4 +1,4 @@
-# Model service contract ? 1.0
+# Model service contract — 1.0
 
 The HTTP adapter, registry, private output storage and result selector are implemented. The team still needs to supply its service, verified artifact/checksum, source revision, runtime environment and actual preprocessing/postprocessing recipes. No trained model is bundled.
 

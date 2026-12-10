@@ -1,0 +1,38 @@
+{
+  "status": "candidate_definition_only_not_approved_training_split",
+  "source_volumes": 192,
+  "geometry_excluded_volumes": 4,
+  "geometry_excluded_files": [
+    "ID_089596a9_ID_ea71b57820.nii.gz",
+    "ID_727c946e_ID_e1fd84171a.nii.gz",
+    "ID_88dbe13f_ID_01c5078fbf.nii.gz",
+    "ID_cb4c887c_ID_ec2a4643f3.nii.gz"
+  ],
+  "considered_volumes": 188,
+  "axial_slices_considered": 6268,
+  "single_label_candidate_slices": 1442,
+  "candidate_volumes_with_selected_slices": 188,
+  "excluded_no_lesion_mask_slices": 3941,
+  "excluded_multiple_label_slices": 885,
+  "class_slice_counts": {
+    "1": 120,
+    "2": 325,
+    "3": 226,
+    "4": 406,
+    "5": 365
+  },
+  "class_volume_counts": {
+    "1": 18,
+    "2": 82,
+    "3": 51,
+    "4": 73,
+    "5": 55
+  },
+  "patient_mapping_verified": false,
+  "patient_split_created": false,
+  "healthy_class_created": false,
+  "suspected_class_created": false,
+  "early_diagnosis_validated": false,
+  "scope": "Five-way subtype classification limited to slices with one reference-mask subtype. Excludes mixed-subtype and zero-lesion-mask slices. Requires a separate policy/evaluation for mixed or unlabelled scans; not a general normal-versus-hemorrhage classifier.",
+  "source_arrays_modified": false
+}

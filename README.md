@@ -6,6 +6,8 @@
 
 **Research Use Only — Not for Clinical Diagnosis or Treatment Decisions.**
 
+للتعرف على الأدوات، افتح **[ابدأ هنا](http://localhost:3000/guide)**: دليل عربي/إنجليزي للميزات، وقاموس مصطلحات، وجولة من خمس خطوات على العينة الاصطناعية. يمكنك التبديل بين العرض المبسّط والمتقدم من الشريط العلوي؛ تُحفظ طريقة العرض على جهازك مع بقاء الأدوات والصلاحيات. اقرأ أيضًا [دليل الفريق والمناقشة بالعربية](docs/FEATURE_GUIDE_AR.md).
+
 ## تشغيل محلي على Windows
 
 المتطلبات: Node.js 24، npm، و[uv](https://docs.astral.sh/uv/getting-started/installation/). يقوم uv بتثبيت Python 3.12 عند الحاجة. لا يلزم GPU. من جذر المشروع:
@@ -102,7 +104,7 @@ uv run python -m app.manage --email researcher@example.org --name Researcher --p
 
 `apps/web/` الواجهة، `services/api/` الخلفية وmigrations والاختبارات، `services/worker/` تشغيل العامل، `infra/docker/` صور الحاويات، `docs/` المعمارية والقرارات والتقدم. بقيت الملفات المرجعية الأصلية الأربعة دون تعديل. هذه نسخة تطوير بحثي محلية؛ البيانات الحقيقية والنشر الخارجي يتطلبان إكمال ضوابط الخصوصية والتحقق المذكورة في التوثيق.
 
-## Research workflow update ? 2026-10-17
+## Research workflow update — 2026-10-17
 
 Datasets, immutable annotation versions/review, mask comparison/evaluation, Arabic/English server PDF history and project membership/session controls now have real APIs and UI. Read [the progress record](docs/PROGRESS.md), [model service contract 1.0](docs/MODEL_INTEGRATION.md) and [local operations/restore guide](docs/OPERATIONS.md) for current scope and remaining gates.
 

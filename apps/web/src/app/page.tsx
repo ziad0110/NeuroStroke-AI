@@ -25,9 +25,16 @@ export default function Landing() {
               {t('start')}
               <ArrowUpRight size={19} />
             </Link>
+            <Link href="/patient" className="button large">
+              {t('patientPortal')}
+              <MoveUpRight size={17} />
+            </Link>
             <Link href="/studies" className="text-link">
               {t('studies')}
               <MoveUpRight size={16} />
+            </Link>
+            <Link href="/guide" className="text-link">
+              {t('guide')}
             </Link>
           </div>
           <div className="hero-tags">

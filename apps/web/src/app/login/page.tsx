@@ -20,7 +20,8 @@ export default function Login() {
           ? undefined
           : JSON.stringify({ email: form?.get('email'), password: form?.get('password') }),
       });
-      router.push('/dashboard');
+      const next = new URLSearchParams(window.location.search).get('next');
+      router.push(next === 'guide' ? '/guide' : next === 'patient' ? '/patient' : '/dashboard');
     } catch (e) {
       setError((e as Error).message);
     } finally {

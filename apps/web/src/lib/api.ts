@@ -83,6 +83,7 @@ export type Manifest = {
     brier_score?: number | null;
     reliability_diagram?: ReliabilityBin[];
     compartments?: CompartmentBreakdown | null;
+    surrogate_binary_input?: boolean;
     uncertainty_url?: string | null;
   };
   warnings: string[];
@@ -191,6 +192,8 @@ export type CalibrationMetrics = {
   reliability_diagram: ReliabilityBin[];
   total_voxels?: number;
   is_calibrated?: boolean;
+  surrogate_binary_input?: boolean;
+  self_calibrated_warning?: boolean;
   temperature?: number;
   ece_before?: number;
   brier_before?: number;
@@ -234,7 +237,8 @@ export type TemporalMetrics = {
   baseline_volume_ml: number;
   followup_volume_ml: number;
   volume_change_ml: number;
-  volume_change_percent: number;
+  volume_change_percent: number | null;
+  resampled_to_baseline_grid?: boolean;
   persistent_core_volume_ml: number;
   expansion_volume_ml: number;
   contraction_volume_ml: number;

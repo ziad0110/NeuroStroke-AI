@@ -3,6 +3,7 @@
 import nibabel as nib
 import numpy as np
 from scipy.ndimage import (
+    affine_transform,
     binary_closing,
     binary_erosion,
     binary_fill_holes,
@@ -18,7 +19,7 @@ from scipy.spatial import cKDTree
 
 METRICS_VERSION = "binary-agreement-v1"
 SHAPE_VERSION = "voxel-shape-6conn-v1"
-PREPROCESSING_VERSION = "spatial-prep-v1"
+PREPROCESSING_VERSION = "prep-v1"
 CALIBRATION_VERSION = "uncertainty-calibration-v1"
 CONNECTIVITY = generate_binary_structure(3, 1)
 MAX_SURFACE_POINTS = 500_000
@@ -184,14 +185,19 @@ def simulate_challenge(data: np.ndarray, affine: np.ndarray, recipe: str, parame
         axis = int(parameters.get("axis", 1))
         if axis not in (0, 1, 2):
             axis = 1
-        perturbed = arr.copy()
-        dim_size = arr.shape[axis]
-        step = max(1, dim_size // (count * 2))
-        for i in range(1, count + 1):
-            shift = i * step
-            shifted = 0.5 * (np.roll(arr, shift, axis=axis) + np.roll(arr, -shift, axis=axis))
-            perturbed += (intensity / count) * shifted
-        perturbed = np.clip(perturbed, 0, None).astype(np.float32)
+        # Authentic k-space FFT phase-encoding modulation simulating periodic patient motion.
+        kspace = np.fft.fftshift(np.fft.fftn(arr.astype(np.complex64)))
+        k_len = arr.shape[axis]
+        k_idx = np.arange(k_len, dtype=np.float32)
+        stride = max(2, count)
+        phase_offset = float(rng.uniform(0.0, 2.0 * np.pi))
+        mod_phase = intensity * np.pi * np.sin(2.0 * np.pi * k_idx / float(stride) + phase_offset)
+        mod_amp = 1.0 - (0.35 * intensity) * (0.5 * (1.0 - np.cos(2.0 * np.pi * k_idx / float(stride))))
+        modulation = (mod_amp * np.exp(1j * mod_phase)).astype(np.complex64)
+        broadcast_shape = [1, 1, 1]
+        broadcast_shape[axis] = k_len
+        kspace_perturbed = kspace * modulation.reshape(broadcast_shape)
+        perturbed = np.abs(np.fft.ifftn(np.fft.ifftshift(kspace_perturbed))).astype(np.float32)
 
     elif recipe == "bias_field":
         severity = float(parameters.get("severity", 0.25))
@@ -229,6 +235,7 @@ def simulate_challenge(data: np.ndarray, affine: np.ndarray, recipe: str, parame
     metrics = {
         "pipeline_version": CHALLENGE_VERSION,
         "recipe": recipe,
+        "physics_domain": "kspace_fft" if recipe == "motion_ghosting" else "spatial_magnitude",
         "seed": seed,
         "parameters": parameters,
         "mae": round(mae, 4),
@@ -250,15 +257,12 @@ def simulate_challenge(data: np.ndarray, affine: np.ndarray, recipe: str, parame
     return perturbed, metrics
 
 
-PREPROCESSING_VERSION = "prep-v1"
-
-
 def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None = None):
     """
     Executes a reproducible, transparent preprocessing pipeline on a 3D MRI volume.
     Steps:
-      1. Brain extraction / skull stripping (computes binary intracranial cavity mask).
-      2. Isotropic / target resolution resampling (tracks exact affine transformation & verified corner roundtrip error).
+      1. Foreground / intracranial heuristic mask (percentile + morphological closing/hole-fill).
+      2. Cell-centered isotropic/target resampling (grid_mode=True) with origin-adjusted affine.
       3. Intensity normalization (z_score, min_max, percentile_clip, or none).
     """
     arr = np.asarray(data, dtype=np.float32)
@@ -280,7 +284,7 @@ def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None 
     native_shape = list(arr.shape)
     native_spacing = [round(float(v), 4) for v in nib.affines.voxel_sizes(affine)]
 
-    # 2. Brain Extraction (native space)
+    # 2. Foreground Extraction (native space; heuristic morphological mask, not clinical BET)
     if skull_strip:
         pos_vals = arr[arr > 0]
         thresh = float(np.percentile(pos_vals, 5)) * 0.8 if len(pos_vals) > 0 else 0.0
@@ -297,23 +301,44 @@ def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None 
     else:
         native_brain_mask = np.ones(native_shape, dtype=bool)
 
-    # 3. Resampling
+    # 3. Resampling using cell-centered grid_mode=True and origin-adjusted affine
+    # Under grid_mode=True, preprocessed voxel center j maps to native voxel coordinate:
+    #   i(j) = j / z + 0.5 * (1/z - 1)
+    # so the outer FOV boundaries [-0.5, N-0.5] and [-0.5, M-0.5] align exactly in RAS+ world mm.
+    affine_f64 = np.asarray(affine, dtype=np.float64)
     if resample:
         zoom_factors = [native_spacing[i] / target_spacing[i] for i in range(3)]
         prep_shape = [max(1, int(round(native_shape[i] * zoom_factors[i]))) for i in range(3)]
         actual_zoom = [prep_shape[i] / native_shape[i] for i in range(3)]
         prep_spacing = [round(float(native_spacing[i] / actual_zoom[i]), 4) for i in range(3)]
-        prep_affine = affine.copy().astype(np.float64)
-        prep_affine[:3, :3] = affine[:3, :3] @ np.diag([1.0 / actual_zoom[i] for i in range(3)])
-        resampled_data = zoom(arr, actual_zoom, order=1).astype(np.float32)
-        resampled_mask = (zoom(native_brain_mask.astype(np.float32), actual_zoom, order=0) > 0.5).astype(bool)
+        inv_scales = np.array([1.0 / actual_zoom[i] for i in range(3)], dtype=np.float64)
+        prep_to_native = np.eye(4, dtype=np.float64)
+        prep_to_native[:3, :3] = np.diag(inv_scales)
+        prep_to_native[:3, 3] = 0.5 * (inv_scales - 1.0)
+        prep_affine = affine_f64 @ prep_to_native
+        resampled_data = zoom(arr, actual_zoom, order=1, grid_mode=True, mode="grid-constant").astype(
+            np.float32
+        )
+        resampled_mask = (
+            zoom(
+                native_brain_mask.astype(np.float32),
+                actual_zoom,
+                order=0,
+                grid_mode=True,
+                mode="grid-constant",
+            )
+            > 0.5
+        ).astype(bool)
     else:
         prep_shape = list(native_shape)
         prep_spacing = list(native_spacing)
         actual_zoom = [1.0, 1.0, 1.0]
-        prep_affine = affine.copy().astype(np.float64)
+        prep_to_native = np.eye(4, dtype=np.float64)
+        prep_affine = affine_f64.copy()
         resampled_data = arr.copy()
         resampled_mask = native_brain_mask.copy()
+
+    native_to_prep = np.linalg.inv(prep_to_native)
 
     # 4. Skull strip application
     if skull_strip:
@@ -347,35 +372,44 @@ def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None 
     else:
         normalized = working_data
 
-    # 6. Inverse Transform Verification
-    # Check roundtrip corner discrepancy across all 8 bounding box corners
-    corners = [
-        [0, 0, 0, 1.0],
-        [native_shape[0] - 1, 0, 0, 1.0],
-        [0, native_shape[1] - 1, 0, 1.0],
-        [0, 0, native_shape[2] - 1, 1.0],
-        [native_shape[0] - 1, native_shape[1] - 1, 0, 1.0],
-        [native_shape[0] - 1, 0, native_shape[2] - 1, 1.0],
-        [0, native_shape[1] - 1, native_shape[2] - 1, 1.0],
-        [native_shape[0] - 1, native_shape[1] - 1, native_shape[2] - 1, 1.0],
+    # 6. Independent Inverse Transform Verification across FOV outer corners
+    # Verify both world-space FOV alignment and round-trip affine inversion (native -> prep -> native).
+    fov_corners_native = [
+        np.array([x, y, z, 1.0], dtype=np.float64)
+        for x in (-0.5, native_shape[0] - 0.5)
+        for y in (-0.5, native_shape[1] - 0.5)
+        for z in (-0.5, native_shape[2] - 0.5)
+    ]
+    fov_corners_prep = [
+        np.array([x, y, z, 1.0], dtype=np.float64)
+        for x in (-0.5, prep_shape[0] - 0.5)
+        for y in (-0.5, prep_shape[1] - 0.5)
+        for z in (-0.5, prep_shape[2] - 0.5)
     ]
     max_corner_err = 0.0
-    for c in corners:
-        w_orig = affine @ np.array(c)
-        c_prep = [c[0] * actual_zoom[0], c[1] * actual_zoom[1], c[2] * actual_zoom[2], 1.0]
-        w_prep = prep_affine @ np.array(c_prep)
-        err = float(np.linalg.norm(w_orig[:3] - w_prep[:3]))
+    inv_prep_affine = np.linalg.inv(prep_affine)
+    for c_nat, c_prp in zip(fov_corners_native, fov_corners_prep, strict=True):
+        w_nat = affine_f64 @ c_nat
+        w_prp = prep_affine @ c_prp
+        # Check physical FOV boundary alignment AND affine roundtrip native -> world -> prep -> world
+        c_prp_from_world = inv_prep_affine @ w_nat
+        w_roundtrip = prep_affine @ c_prp_from_world
+        err = max(
+            float(np.linalg.norm(w_nat[:3] - w_prp[:3])),
+            float(np.linalg.norm(w_nat[:3] - w_roundtrip[:3])),
+        )
         if err > max_corner_err:
             max_corner_err = err
 
-    forward_mat = np.diag([*actual_zoom, 1.0]).tolist()
-    inverse_mat = np.diag([*[1.0 / actual_zoom[i] for i in range(3)], 1.0]).tolist()
+    forward_mat = native_to_prep.tolist()
+    inverse_mat = prep_to_native.tolist()
 
     inverse_metadata = {
         "pipeline_version": PREPROCESSING_VERSION,
+        "resampling_grid_mode": "cell_centered",
         "native_shape": native_shape,
         "native_spacing": native_spacing,
-        "native_affine": affine.tolist(),
+        "native_affine": affine_f64.tolist(),
         "preprocessed_shape": prep_shape,
         "preprocessed_spacing": prep_spacing,
         "preprocessed_affine": prep_affine.tolist(),
@@ -389,6 +423,7 @@ def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None 
 
     qc_metrics = {
         "pipeline_version": PREPROCESSING_VERSION,
+        "brain_extraction_method": "intensity_percentile_morphological_v1" if skull_strip else "none",
         "config": {
             "resample": resample,
             "target_spacing": target_spacing,
@@ -409,7 +444,9 @@ def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None 
         },
         "brain_mask_voxels": int(np.sum(resampled_mask)) if skull_strip else None,
         "brain_volume_ml": (
-            round(float(np.sum(resampled_mask) * np.prod(prep_spacing) / 1000.0), 3) if skull_strip else None
+            round(float(np.sum(resampled_mask) * abs(np.linalg.det(prep_affine[:3, :3])) / 1000.0), 3)
+            if skull_strip
+            else None
         ),
         "roundtrip_corner_error_mm": round(max_corner_err, 8),
         "verified_inverse_ready": max_corner_err < 1e-4,
@@ -422,21 +459,39 @@ def preprocess_volume(data: np.ndarray, affine: np.ndarray, config: dict | None 
 def map_mask_to_native(mask_data: np.ndarray, inverse_metadata: dict) -> np.ndarray:
     """
     Maps a binary mask from preprocessed grid back to native acquisition grid
-    using nearest-neighbor interpolation, preserving discrete labels and verifying geometry.
+    using exact affine coordinate mapping and nearest-neighbor interpolation (order=0).
     """
     mask_arr = np.asarray(mask_data)
     if mask_arr.ndim != 3:
         raise ValueError("Mask must be a 3D array")
-    native_shape = tuple(inverse_metadata["native_shape"])
-    prep_shape = tuple(inverse_metadata["preprocessed_shape"])
+    native_shape = tuple(int(v) for v in inverse_metadata["native_shape"])
+    prep_shape = tuple(int(v) for v in inverse_metadata["preprocessed_shape"])
 
     if mask_arr.shape != prep_shape:
         raise ValueError(
             f"Input mask shape {mask_arr.shape} does not match expected preprocessed shape {prep_shape}"
         )
 
+    # Derive exact native-voxel -> preprocessed-voxel transform from recorded affines.
+    if "native_affine" in inverse_metadata and "preprocessed_affine" in inverse_metadata:
+        native_aff = np.asarray(inverse_metadata["native_affine"], dtype=np.float64)
+        prep_aff = np.asarray(inverse_metadata["preprocessed_affine"], dtype=np.float64)
+        native_to_prep = np.linalg.inv(prep_aff) @ native_aff
+        resampled = affine_transform(
+            (mask_arr > 0).astype(np.float32),
+            matrix=native_to_prep[:3, :3],
+            offset=native_to_prep[:3, 3],
+            output_shape=native_shape,
+            order=0,
+            mode="constant",
+            cval=0.0,
+        )
+        return (resampled > 0.5).astype(np.uint8)
+
     inv_zoom = [native_shape[i] / prep_shape[i] for i in range(3)]
-    resampled = zoom(mask_arr.astype(np.float32), inv_zoom, order=0) > 0.5
+    resampled = (
+        zoom(mask_arr.astype(np.float32), inv_zoom, order=0, grid_mode=True, mode="grid-constant") > 0.5
+    )
     res = np.zeros(native_shape, dtype=np.uint8)
     slices = tuple(slice(0, min(resampled.shape[i], native_shape[i])) for i in range(3))
     res[slices] = resampled[slices].astype(np.uint8)
@@ -678,6 +733,7 @@ def compute_temporal_evolution(
     affine_t1: np.ndarray,
     affine_t2: np.ndarray,
     time_interval_days: float | None = None,
+    allow_world_resampling: bool = False,
 ) -> tuple[np.ndarray, dict]:
     """Compute longitudinal stroke lesion evolution between baseline (T1) and follow-up (T2).
 
@@ -693,6 +749,9 @@ def compute_temporal_evolution(
         4x4 affine matrix for follow-up.
     time_interval_days : float | None
         Time interval between scans in days.
+    allow_world_resampling : bool
+        When True and both scans share RAS+ world space with different voxel grids,
+        resamples T2 mask onto T1's native voxel grid via nearest-neighbor affine mapping.
 
     Returns:
     --------
@@ -705,19 +764,40 @@ def compute_temporal_evolution(
     metrics : dict
         Volumetric dynamics, overlap stats, rates, and clinical research interpretation.
     """
-    if mask_t1_data.shape != mask_t2_data.shape:
-        raise ValueError(
-            f"Spatial shape mismatch: T1 shape {mask_t1_data.shape} != T2 shape {mask_t2_data.shape}. "
-            "Multi-timepoint studies must be co-registered to the same voxel grid."
-        )
+    resampled_t2 = False
+    affine_t1_f64 = np.asarray(affine_t1, dtype=np.float64)
+    affine_t2_f64 = np.asarray(affine_t2, dtype=np.float64)
+    grid_matches = mask_t1_data.shape == mask_t2_data.shape and np.allclose(
+        affine_t1_f64, affine_t2_f64, atol=1e-3
+    )
 
-    if not np.allclose(affine_t1, affine_t2, atol=1e-3):
-        raise ValueError(
-            "Affine coordinate mismatch: T1 and T2 coordinate frames differ. "
-            "Co-registration is required before longitudinal comparison."
-        )
+    if not grid_matches:
+        if not allow_world_resampling:
+            if mask_t1_data.shape != mask_t2_data.shape:
+                raise ValueError(
+                    f"Spatial shape mismatch: T1 shape {mask_t1_data.shape} != T2 shape {mask_t2_data.shape}. "
+                    "Multi-timepoint studies must be co-registered to the same voxel grid."
+                )
+            raise ValueError(
+                "Affine coordinate mismatch: T1 and T2 coordinate frames differ. "
+                "Co-registration is required before longitudinal comparison."
+            )
+        t1_to_t2 = np.linalg.inv(affine_t2_f64) @ affine_t1_f64
+        mask_t2_data = (
+            affine_transform(
+                (mask_t2_data > 0).astype(np.float32),
+                matrix=t1_to_t2[:3, :3],
+                offset=t1_to_t2[:3, 3],
+                output_shape=mask_t1_data.shape,
+                order=0,
+                mode="constant",
+                cval=0.0,
+            )
+            > 0.5
+        ).astype(np.uint8)
+        resampled_t2 = True
 
-    voxel_ml = float(abs(np.linalg.det(affine_t1[:3, :3])) / 1000.0)
+    voxel_ml = float(abs(np.linalg.det(affine_t1_f64[:3, :3])) / 1000.0)
 
     m1 = mask_t1_data > 0
     m2 = mask_t2_data > 0
@@ -729,7 +809,7 @@ def compute_temporal_evolution(
     v2_ml = round(v2_voxels * voxel_ml, 3)
     delta_v_ml = round(v2_ml - v1_ml, 3)
 
-    pct_change = round(((v2_ml - v1_ml) / v1_ml) * 100.0, 2) if v1_ml > 0 else (0.0 if v2_ml == 0 else 100.0)
+    pct_change = round(((v2_ml - v1_ml) / v1_ml) * 100.0, 2) if v1_ml > 0 else (None if v2_ml == 0 else 100.0)
 
     core = m1 & m2
     core_voxels = int(np.sum(core))
@@ -745,10 +825,11 @@ def compute_temporal_evolution(
 
     intersection = core_voxels
     union = int(np.sum(m1 | m2))
+    # Consistent with agreement(): both-empty overlap is mathematically undefined (None).
     dice = (
-        round(float(2.0 * intersection / (v1_voxels + v2_voxels)), 4) if (v1_voxels + v2_voxels) > 0 else 1.0
+        round(float(2.0 * intersection / (v1_voxels + v2_voxels)), 4) if (v1_voxels + v2_voxels) > 0 else None
     )
-    jaccard = round(float(intersection / union), 4) if union > 0 else 1.0
+    jaccard = round(float(intersection / union), 4) if union > 0 else None
 
     days = float(time_interval_days) if time_interval_days is not None and time_interval_days > 0 else None
     growth_rate = round(float(delta_v_ml / days), 3) if days is not None else None
@@ -767,6 +848,8 @@ def compute_temporal_evolution(
 
     metrics = {
         "pipeline_version": TEMPORAL_VERSION,
+        "resampled_to_baseline_grid": resampled_t2,
+        "empty_policy": "both_empty_overlap_undefined",
         "baseline_volume_ml": v1_ml,
         "followup_volume_ml": v2_ml,
         "volume_change_ml": delta_v_ml,

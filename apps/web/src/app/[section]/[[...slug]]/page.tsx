@@ -25,6 +25,8 @@ import { AccountSecurity } from '@/components/account-security';
 import { ScienceWorkbench } from '@/components/science-workbench';
 import { ChallengeLab } from '@/components/challenge-lab';
 import { ExperimentWorkbench } from '@/components/experiment-workbench';
+import { FeatureHelp } from '@/components/feature-help';
+import { type FeatureId } from '@/lib/learning-content';
 export default function ModulePage({
   params,
 }: {
@@ -46,6 +48,15 @@ export default function ModulePage({
   } as const;
   if (!(section in titles)) notFound();
   const key = titles[section as keyof typeof titles];
+  const helpFeatures: Record<string, FeatureId> = {
+    datasets: 'datasets',
+    models: 'models',
+    experiments: 'experiments',
+    annotations: 'annotations',
+    comparisons: 'comparisons',
+    reports: 'reports',
+    lab: slug?.[0] === 'evaluations' ? 'experiments' : 'challenge',
+  };
   if (me.loading) return <Loading />;
   if (me.error) return <ErrorState error={me.error} retry={me.reload} />;
   return (
@@ -57,6 +68,12 @@ export default function ModulePage({
           section === 'models' ? t('modelDesc') : section === 'settings' ? t('saved') : undefined
         }
       />
+      {helpFeatures[section] && (
+        <FeatureHelp
+          feature={helpFeatures[section]}
+          startCollapsed={section === 'annotations' && !!slug?.[0]}
+        />
+      )}
       {section === 'models' ? (
         <ModelRegistry id={slug?.[0]} />
       ) : section === 'experiments' ? (

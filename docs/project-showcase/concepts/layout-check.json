@@ -1,0 +1,25 @@
+[
+  {
+    "screen": "analysis",
+    "overflow": [
+      "متعدد المحاورمحوريإكليليسهميمستعرض الصورمحوريمرجع MRI−+إكليليمرجع MRI−+سهميمرجع MRI−+قناع ",
+      "الصورة من مرجع ICBM152 البشري.اللون يشرح موضع عرض القناع فقط."
+    ]
+  },
+  {
+    "screen": "comparison",
+    "overflow": []
+  },
+  {
+    "screen": "volume",
+    "overflow": []
+  },
+  {
+    "screen": "review",
+    "overflow": []
+  },
+  {
+    "screen": "report",
+    "overflow": []
+  }
+]

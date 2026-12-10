@@ -45,8 +45,13 @@ import { useAnatomyText } from '@/lib/anatomy-text';
 import { useResearchText } from '@/lib/research-i18n';
 import { Loading, ErrorState, Badge } from './ui';
 import { LesionComponents } from './lesion-components';
+import { NeuroSymbolicPanel } from './neuro-symbolic-panel';
 import { PreprocessingPanel } from './preprocessing-panel';
 import { TrustMapPanel } from './trustmap-panel';
+import { FeatureHelp, TermHelp } from './feature-help';
+import { WorkspaceTour } from './workspace-tour';
+import { useExperience } from '@/lib/experience-context';
+import { getFeature, localize, type FeatureId } from '@/lib/learning-content';
 import type { ViewerHandle, View } from './mri-viewer';
 const MriViewer = dynamic(() => import('./mri-viewer'), { ssr: false, loading: () => <Loading /> });
 const AnatomyWorkspace = dynamic(() => import('./anatomy-workspace'), {
@@ -59,6 +64,14 @@ const ReferenceMri = dynamic(() => import('./reference-mri'), {
 });
 type SceneMode = 'mri' | 'anatomy' | 'interior';
 type Panel = 'dna' | 'trust' | 'challenge' | 'human' | 'replay' | 'preprocessing';
+const panelFeatures: Record<Panel, FeatureId> = {
+  dna: 'dna',
+  trust: 'trust',
+  challenge: 'challenge',
+  human: 'annotations',
+  replay: 'replay',
+  preprocessing: 'preprocessing',
+};
 function Workflow({
   manifest,
   job,
@@ -166,7 +179,10 @@ function DNA({ m, focus }: { m: Manifest; focus: (point: number[]) => void }) {
         {data.source === 'synthetic_reference' ? t('measured') : r('measuredMask')}
       </div>
       <div className="dna-volume">
-        <span>{t('volume')}</span>
+        <span>
+          {t('volume')}
+          <TermHelp term="volume" />
+        </span>
         <strong>
           {data.volume_ml.toFixed(2)}
           <small>mL</small>
@@ -174,11 +190,17 @@ function DNA({ m, focus }: { m: Manifest; focus: (point: number[]) => void }) {
       </div>
       <div className="dna-stats">
         <div>
-          <span>{t('components')}</span>
+          <span>
+            {t('components')}
+            <TermHelp term="volume" />
+          </span>
           <strong>{data.components}</strong>
         </div>
         <div>
-          <span>{t('voxels')}</span>
+          <span>
+            {t('voxels')}
+            <TermHelp term="voxel" />
+          </span>
           <strong>{data.voxel_count.toLocaleString()}</strong>
         </div>
       </div>
@@ -220,6 +242,7 @@ function DNA({ m, focus }: { m: Manifest; focus: (point: number[]) => void }) {
         </dl>
       </details>
       {m.mask && <LesionComponents key={m.mask.id} maskId={m.mask.id} focus={focus} />}
+      <NeuroSymbolicPanel studyId={m.study.id} maskAssetId={m.mask?.id ?? null} />
     </div>
   );
 }
@@ -258,13 +281,16 @@ export default function Workspace({
   initialView = 'axial',
   initialMaskId = '',
   initialMode,
+  initialTour = false,
 }: {
   id: string;
   initialView?: View;
   initialMaskId?: string;
   initialMode?: SceneMode;
+  initialTour?: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const { mode } = useExperience();
   const r = useResearchText();
   const a = useAnatomyText();
   const [predictionId, setPredictionId] = useState('');
@@ -295,7 +321,8 @@ export default function Workspace({
   const [viewerMode, setViewerMode] = useState<SceneMode>(
     initialMode ?? (initialView === 'render' ? 'anatomy' : 'mri'),
   );
-  const [mask, setMask] = useState(true);
+  const [mask, setMask] = useState(!initialTour);
+  const [tourStep, setTourStep] = useState<number | null>(initialTour ? 0 : null);
   const [probability, setProbability] = useState(false);
   const [trustLayer, setTrustLayer] = useState<'mask' | 'probability' | 'uncertainty'>('mask');
   const [opacity, setOpacity] = useState(0.65);
@@ -316,13 +343,34 @@ export default function Workspace({
     setViewerMode(mode);
     const url = new URL(window.location.href);
     url.searchParams.set('scene', mode);
+    if (mode !== 'mri') {
+      setTourStep(null);
+      url.searchParams.delete('tour');
+    }
     window.history.replaceState(null, '', url);
+  }
+  function selectTourStep(step: number | null) {
+    setTourStep(step);
+    if (step === null) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('tour');
+      window.history.replaceState(null, '', url);
+      return;
+    }
+    switchMode('mri');
+    setView('axial');
+    setMask(step !== 0);
+    setProbability(false);
+    setTrustLayer('mask');
+    setCompare(step === 2);
+    setPanel('dna');
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (viewerMode !== 'mri') return;
       if (
         /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) ||
+        (e.target as HTMLElement).closest('[role="dialog"]') ||
         e.ctrlKey ||
         e.metaKey ||
         e.altKey
@@ -400,6 +448,8 @@ export default function Workspace({
   if (resource.loading) return <Loading />;
   if (resource.error) return <ErrorState error={resource.error} retry={resource.reload} />;
   const m = resource.data!;
+  const canTour =
+    m.study.is_demo && m.measurement?.source === 'synthetic_reference' && !predictionId && !maskId;
   const canRun = me.data?.projects.some(
     (p) => p.id === m.study.project_id && ['admin', 'ml_engineer', 'researcher'].includes(p.role),
   );
@@ -415,7 +465,11 @@ export default function Workspace({
     ['preprocessing', Sliders, r('preprocessingPipeline')],
   ] as const;
   return (
-    <div className="workspace">
+    <div
+      className="workspace"
+      data-experience={mode}
+      data-learning-step={canTour ? (tourStep ?? undefined) : undefined}
+    >
       {viewerMode === 'mri' && (
         <AnatomyInvitation synthetic={m.study.is_demo} onExplore={() => switchMode('interior')} />
       )}
@@ -472,6 +526,7 @@ export default function Workspace({
           )}
         </div>
       </div>
+      <WorkspaceTour isDemo={canTour} hasMask={!!m.mask} step={tourStep} onStep={selectTourStep} />
       <Workflow
         manifest={m}
         job={activeJob}
@@ -502,6 +557,7 @@ export default function Workspace({
                 aria-label={r('maskVersion')}
                 value={maskId && !predictionId ? `mask:${maskId}` : predictionId}
                 onChange={(e) => {
+                  setTourStep(null);
                   setMaskId('');
                   setPredictionId(e.target.value);
                   setPreview(null);
@@ -594,7 +650,12 @@ export default function Workspace({
               <div className="viewer-header">
                 <div className="row">
                   <ScanLine size={19} />
-                  <h2>StrokeLens</h2>
+                  <h2>
+                    {mode === 'simple'
+                      ? localize(getFeature('workspace').title, locale)
+                      : 'StrokeLens'}
+                  </h2>
+                  <TermHelp term="nifti" />
                   <span className="viewer-live">NIfTI / WebGL2</span>
                 </div>
                 <button
@@ -609,6 +670,13 @@ export default function Workspace({
                   <ArrowUpRight size={13} />
                 </Link>
               </div>
+              {mode === 'simple' && (
+                <p className="workspace-plain-help">
+                  {locale === 'ar'
+                    ? 'مرّر فوق الصورة للتنقل بين المقاطع. الطبقة الملوّنة تحدد عناصر من الصورة؛ راجع مصدرها أسفل العرض.'
+                    : 'Scroll over the image to move through slices. The coloured layer marks image elements; check its source below the viewer.'}
+                </p>
+              )}
               <div className="viewer-layout">
                 <div className="sequence-rail">
                   {['DWI', 'ADC', 'FLAIR'].map((seq) => (
@@ -737,6 +805,7 @@ export default function Workspace({
                 >
                   {mask ? <Eye size={16} /> : <EyeOff size={16} />} {t('overlay')}
                 </button>
+                <TermHelp term="mask" />
                 <label className="range-label">
                   {t('opacity')}
                   <input
@@ -801,18 +870,24 @@ export default function Workspace({
                   {String(panels.length).padStart(2, '0')}
                 </Badge>
               </div>
-              <div className="evidence-tabs" role="tablist">
+              <div className="evidence-tabs" role="tablist" aria-label={t('evidence')}>
                 {panels.map(([key, Icon, label]) => (
                   <button
                     role="tab"
                     aria-selected={panel === key}
                     aria-label={label}
+                    aria-describedby={mode === 'simple' ? `panel-label-${key}` : undefined}
                     title={label}
                     className={panel === key ? 'active' : ''}
                     key={key}
                     onClick={() => setPanel(key)}
                   >
                     <Icon size={20} />
+                    {mode === 'simple' && (
+                      <span id={`panel-label-${key}`}>
+                        {localize(getFeature(panelFeatures[key]).title, locale)}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -824,7 +899,8 @@ export default function Workspace({
                   })()}
                 </span>
                 <div>
-                  <h2>{panels.find((p) => p[0] === panel)![2]}</h2>
+                  <h2>{localize(getFeature(panelFeatures[panel]).title, locale)}</h2>
+                  <span className="small muted">{panels.find((p) => p[0] === panel)![2]}</span>
                   <p>
                     {panel === 'dna'
                       ? t('dnaDesc')
@@ -836,6 +912,7 @@ export default function Workspace({
                   </p>
                 </div>
               </div>
+              <FeatureHelp feature={panelFeatures[panel]} />
               {panel === 'dna' && (
                 <DNA
                   m={m}
@@ -968,23 +1045,23 @@ export default function Workspace({
                 <span className="research-card-number">0{i + 1}</span>
                 <ArrowUpRight size={15} />
               </div>
-              <h3>{title}</h3>
-              <p>
-                {key === 'dna'
-                  ? t('dnaDesc')
-                  : key === 'trust'
-                    ? t('unavailable')
-                    : key === 'challenge'
-                      ? t('challengeDesc')
-                      : t('notImplemented')}
-              </p>
+              <h3>
+                {mode === 'simple' ? localize(getFeature(panelFeatures[key]).title, locale) : title}
+              </h3>
+              <p>{localize(getFeature(panelFeatures[key]).purpose, locale)}</p>
               <span className="card-status">
-                <span className={key === 'dna' ? 'live-dot' : 'neutral-dot'} />
+                <span className={key === 'dna' && m.mask ? 'live-dot' : 'neutral-dot'} />
                 {key === 'dna'
-                  ? t('reference')
+                  ? (m.mask?.source ?? t('unavailable'))
                   : key === 'challenge'
                     ? t('preview')
-                    : t('unavailable')}
+                    : key === 'trust'
+                      ? m.trustmap.available
+                        ? r('ready')
+                        : r('missingInputs')
+                      : locale === 'ar'
+                        ? 'افتح الأداة'
+                        : 'Open tool'}
               </span>
             </button>
           ))}

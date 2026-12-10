@@ -1,0 +1,548 @@
+{
+  "image_volumes": 192,
+  "mask_volumes": 192,
+  "axial_slice_count": 6404,
+  "class_names": {
+    "0": "background",
+    "1": "epidural",
+    "2": "intraparenchymal",
+    "3": "intraventricular",
+    "4": "subarachnoid",
+    "5": "subdural"
+  },
+  "class_volume_counts": {
+    "1": 23,
+    "2": 127,
+    "3": 104,
+    "4": 109,
+    "5": 70
+  },
+  "class_axial_slice_counts": {
+    "1": 181,
+    "2": 888,
+    "3": 713,
+    "4": 976,
+    "5": 765
+  },
+  "class_single_label_axial_slice_counts": {
+    "1": 120,
+    "2": 330,
+    "3": 230,
+    "4": 428,
+    "5": 373
+  },
+  "class_single_label_volume_counts": {
+    "1": 11,
+    "2": 11,
+    "3": 8,
+    "4": 9,
+    "5": 10
+  },
+  "volume_class_multiplicity": {
+    "1": 49,
+    "2": 63,
+    "3": 63,
+    "4": 16,
+    "5": 1
+  },
+  "slice_class_multiplicity": {
+    "0": 4036,
+    "1": 1481,
+    "2": 646,
+    "3": 214,
+    "4": 27
+  },
+  "volume_combinations": {
+    "2+3": 28,
+    "2+5": 4,
+    "2+3+4": 28,
+    "1+2+5": 2,
+    "2+4+5": 17,
+    "2": 11,
+    "2+3+4+5": 13,
+    "1": 11,
+    "3+4": 8,
+    "2+4": 14,
+    "3": 8,
+    "5": 10,
+    "4+5": 3,
+    "1+4": 3,
+    "1+5": 2,
+    "1+4+5": 1,
+    "2+3+5": 6,
+    "4": 9,
+    "3+4+5": 9,
+    "1+2+3+4": 2,
+    "1+2+4+5": 1,
+    "3+5": 1,
+    "1+2+3+4+5": 1
+  },
+  "unlabeled_axial_slices": 4036,
+  "single_label_axial_slices": 1481,
+  "multiple_label_axial_slices": 887,
+  "single_label_volumes": 49,
+  "multiple_label_volumes": 143,
+  "empty_mask_volumes": 0,
+  "candidate_filename_groups": 191,
+  "repeated_candidate_groups": {
+    "ID_2db7ee14": 2
+  },
+  "patient_id_mapping_verified": false,
+  "patient_count": null,
+  "official_split_volumes": {
+    "training": 96,
+    "test": 96
+  },
+  "official_split_candidate_prefix_overlap": [],
+  "official_split_volume_overlap": [],
+  "image_mask_geometry_issues": [
+    {
+      "file": "ID_089596a9_ID_ea71b57820.nii.gz",
+      "image_shape": [
+        512,
+        512,
+        40
+      ],
+      "mask_shape": [
+        512,
+        512,
+        40
+      ],
+      "image_affine": [
+        [
+          -0.4882810115814209,
+          0.0,
+          0.0,
+          153.5
+        ],
+        [
+          0.0,
+          0.5196177363395691,
+          -2.980232238769531e-07,
+          -100.40263366699219
+        ],
+        [
+          0.0,
+          0.16700182855129242,
+          2.349233388900757,
+          -38.043514251708984
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "mask_affine": [
+        [
+          -0.4882810115814209,
+          0.0,
+          0.0,
+          153.5
+        ],
+        [
+          0.0,
+          0.4823907779011343,
+          -0.38714439025420666,
+          -100.40263366699219
+        ],
+        [
+          0.0,
+          0.0756140441116211,
+          2.469843873171238,
+          -38.043514251708984
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "file": "ID_727c946e_ID_e1fd84171a.nii.gz",
+      "image_shape": [
+        512,
+        512,
+        30
+      ],
+      "mask_shape": [
+        512,
+        512,
+        30
+      ],
+      "image_affine": [
+        [
+          -0.68359375,
+          0.0,
+          0.0,
+          234.0
+        ],
+        [
+          0.0,
+          0.7426291704177856,
+          -1.1920928955078125e-07,
+          -307.0572204589844
+        ],
+        [
+          0.0,
+          0.26710134744644165,
+          4.619764804840088,
+          40.52484130859375
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "mask_affine": [
+        [
+          -0.6835937500000003,
+          0.0,
+          0.0,
+          234.0
+        ],
+        [
+          0.0,
+          0.6734328959454495,
+          -0.862094698871119,
+          -307.0572204589844
+        ],
+        [
+          0.0,
+          0.11742465540757537,
+          4.944131431554063,
+          40.52484130859375
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "file": "ID_88dbe13f_ID_01c5078fbf.nii.gz",
+      "image_shape": [
+        512,
+        512,
+        36
+      ],
+      "mask_shape": [
+        512,
+        512,
+        36
+      ],
+      "image_affine": [
+        [
+          -0.4882810115814209,
+          0.0,
+          0.0,
+          125.0
+        ],
+        [
+          0.0,
+          0.5230197906494141,
+          -8.344650268554688e-07,
+          -108.44155883789062
+        ],
+        [
+          0.0,
+          0.17498435080051422,
+          4.667901515960693,
+          -93.12686920166016
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "mask_affine": [
+        [
+          -0.4882810115814209,
+          0.0,
+          0.0,
+          125.0
+        ],
+        [
+          0.0,
+          0.48193263014350746,
+          -0.8036470662606485,
+          -108.44155883789062
+        ],
+        [
+          0.0,
+          0.07848112049363812,
+          4.934992542333844,
+          -93.12686920166016
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "file": "ID_cb4c887c_ID_ec2a4643f3.nii.gz",
+      "image_shape": [
+        512,
+        512,
+        30
+      ],
+      "mask_shape": [
+        512,
+        512,
+        30
+      ],
+      "image_affine": [
+        [
+          -0.48828125,
+          0.0,
+          0.0,
+          125.0
+        ],
+        [
+          0.0,
+          0.49918973445892334,
+          -5.960464477539062e-07,
+          -265.0933837890625
+        ],
+        [
+          0.0,
+          0.10151936858892441,
+          4.900014877319336,
+          -190.57608032226562
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "mask_affine": [
+        [
+          -0.48828125,
+          0.0,
+          0.0,
+          125.0
+        ],
+        [
+          0.0,
+          0.4858264408209259,
+          -0.5016898639967713,
+          -265.0933837890625
+        ],
+        [
+          0.0,
+          0.04890039366747358,
+          4.984299363291367,
+          -190.57608032226562
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    }
+  ],
+  "image_mask_geometry_matches": 188,
+  "native_orientation_counts": {
+    "LAS": 192
+  },
+  "counting_method": "Unique nonzero reference-mask labels per volume and per canonical axial slice. Subtype counts overlap; they are not independent patient classes.",
+  "samples": {
+    "2": {
+      "file": "ID_ca7bbeab_ID_228e9cbe5c.nii.gz",
+      "image_path": "label_192/images/ID_ca7bbeab_ID_228e9cbe5c.nii.gz",
+      "mask_path": "label_192/ground truths/ID_ca7bbeab_ID_228e9cbe5c.nii.gz",
+      "slice_index_zero_based": 22,
+      "score": [
+        1,
+        12350
+      ],
+      "volume_labels": [
+        2,
+        3,
+        4
+      ],
+      "slice_labels": [
+        2
+      ],
+      "display_files": [
+        "bhsd-2-original.png",
+        "bhsd-2-mask.png",
+        "bhsd-2-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -2048.0,
+        "maximum": 2993.0,
+        "percentiles": [
+          -2048.0,
+          -968.0,
+          1228.0
+        ]
+      }
+    },
+    "3": {
+      "file": "ID_aaf2973d_ID_4002bc3ced.nii.gz",
+      "image_path": "label_192/images/ID_aaf2973d_ID_4002bc3ced.nii.gz",
+      "mask_path": "label_192/ground truths/ID_aaf2973d_ID_4002bc3ced.nii.gz",
+      "slice_index_zero_based": 13,
+      "score": [
+        1,
+        4948
+      ],
+      "volume_labels": [
+        2,
+        3
+      ],
+      "slice_labels": [
+        3
+      ],
+      "display_files": [
+        "bhsd-3-original.png",
+        "bhsd-3-mask.png",
+        "bhsd-3-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -1024.0,
+        "maximum": 1825.0,
+        "percentiles": [
+          -1022.0,
+          -965.0,
+          965.0
+        ]
+      }
+    },
+    "5": {
+      "file": "ID_05331dc6_ID_47213b7e2e.nii.gz",
+      "image_path": "label_192/images/ID_05331dc6_ID_47213b7e2e.nii.gz",
+      "mask_path": "label_192/ground truths/ID_05331dc6_ID_47213b7e2e.nii.gz",
+      "slice_index_zero_based": 23,
+      "score": [
+        1,
+        10829
+      ],
+      "volume_labels": [
+        2,
+        4,
+        5
+      ],
+      "slice_labels": [
+        5
+      ],
+      "display_files": [
+        "bhsd-5-original.png",
+        "bhsd-5-mask.png",
+        "bhsd-5-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -3024.0,
+        "maximum": 2519.0,
+        "percentiles": [
+          -3024.0,
+          -967.0,
+          1145.0
+        ]
+      }
+    },
+    "4": {
+      "file": "ID_66a9a60e_ID_3a4f389a07.nii.gz",
+      "image_path": "label_192/images/ID_66a9a60e_ID_3a4f389a07.nii.gz",
+      "mask_path": "label_192/ground truths/ID_66a9a60e_ID_3a4f389a07.nii.gz",
+      "slice_index_zero_based": 25,
+      "score": [
+        1,
+        7697
+      ],
+      "volume_labels": [
+        3,
+        4
+      ],
+      "slice_labels": [
+        4
+      ],
+      "display_files": [
+        "bhsd-4-original.png",
+        "bhsd-4-mask.png",
+        "bhsd-4-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -1024.0,
+        "maximum": 23327.0,
+        "percentiles": [
+          -1008.0,
+          -949.0,
+          1397.0
+        ]
+      }
+    },
+    "1": {
+      "file": "ID_7860208e_ID_f68c193b69.nii.gz",
+      "image_path": "label_192/images/ID_7860208e_ID_f68c193b69.nii.gz",
+      "mask_path": "label_192/ground truths/ID_7860208e_ID_f68c193b69.nii.gz",
+      "slice_index_zero_based": 18,
+      "score": [
+        1,
+        11285
+      ],
+      "volume_labels": [
+        1
+      ],
+      "slice_labels": [
+        1
+      ],
+      "display_files": [
+        "bhsd-1-original.png",
+        "bhsd-1-mask.png",
+        "bhsd-1-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -1024.0,
+        "maximum": 2976.0,
+        "percentiles": [
+          -1017.0,
+          -975.0,
+          1138.0
+        ]
+      }
+    }
+  }
+}

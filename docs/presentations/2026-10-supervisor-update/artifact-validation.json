@@ -1,0 +1,27 @@
+{
+  "Basira_Progress_AR.pdf": {
+    "pages": 16,
+    "searchable_text_characters": 13659,
+    "bytes": 1512583
+  },
+  "Basira_Public_Use_Plan_AR.pdf": {
+    "pages": 5,
+    "searchable_text_characters": 9249,
+    "bytes": 640668
+  },
+  "Basira_Progress_AR.pptx": {
+    "slides": 16,
+    "speaker_notes": 16,
+    "bytes": 2428719
+  },
+  "layout": {
+    "slides_without_overflow": 16,
+    "brief_pages_without_overflow": 5,
+    "browser_errors": 0
+  },
+  "bundle": {
+    "file": "Basira_Presentation_Package.zip",
+    "files": 16,
+    "bytes": 6305984
+  }
+}

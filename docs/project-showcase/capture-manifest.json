@@ -1,0 +1,90 @@
+{
+  "capturedOn": "2026-10-26",
+  "brainImages": "Only /anatomy human-MRI reference; no workspace phantom or Z-Anatomy mesh",
+  "records": [
+    {
+      "name": "anatomy-axial",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "anatomy-coronal",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "anatomy-cutaway",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "anatomy-detail",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "anatomy-multiplanar",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "anatomy-sagittal",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "anatomy-whole",
+      "path": "http://127.0.0.1:3000/anatomy",
+      "brainSource": "MNI ICBM152 human MRI population template"
+    },
+    {
+      "name": "annotations",
+      "path": "http://127.0.0.1:3000/annotations"
+    },
+    {
+      "name": "challenge",
+      "path": "http://127.0.0.1:3000/lab"
+    },
+    {
+      "name": "comparisons",
+      "path": "http://127.0.0.1:3000/comparisons"
+    },
+    {
+      "name": "datasets",
+      "path": "existing capture"
+    },
+    {
+      "name": "evaluations",
+      "path": "http://127.0.0.1:3000/lab/evaluations"
+    },
+    {
+      "name": "experiments",
+      "path": "existing capture"
+    },
+    {
+      "name": "guide",
+      "path": "existing capture"
+    },
+    {
+      "name": "models",
+      "path": "existing capture"
+    },
+    {
+      "name": "new-study",
+      "path": "existing capture"
+    },
+    {
+      "name": "reports",
+      "path": "http://127.0.0.1:3000/reports"
+    },
+    {
+      "name": "settings",
+      "path": "http://127.0.0.1:3000/settings"
+    },
+    {
+      "name": "studies",
+      "path": "existing capture"
+    }
+  ],
+  "browserErrors": []
+}

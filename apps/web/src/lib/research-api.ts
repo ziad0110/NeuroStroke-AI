@@ -59,9 +59,27 @@ export type AnnotationDetail = Annotation & {
   reviews: { version_id: string; reviewer_id: string; decision: string; reason: string }[];
 };
 
+export function stripSignedUrls<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripSignedUrls(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof entry === 'string' && entry.includes('access=')) {
+        continue;
+      }
+      cleaned[key] = stripSignedUrls(entry);
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 export function downloadJson(name: string, value: unknown) {
+  const safe = stripSignedUrls(value);
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }),
+    new Blob([JSON.stringify(safe, null, 2)], { type: 'application/json' }),
   );
   const anchor = document.createElement('a');
   anchor.href = url;

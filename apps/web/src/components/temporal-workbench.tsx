@@ -138,7 +138,7 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
     let disposed = false;
     let nv: Niivue | null = null;
 
-    async function loadNiiVue() {
+    async function loadNiiVue(volumeUrl: string) {
       try {
         setViewerReady(false);
         setViewerError(null);
@@ -154,7 +154,7 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
         await nv.attachToCanvas(canvasRef.current);
         await nv.loadVolumes([
           {
-            url: evolutionMapUrl,
+            url: volumeUrl,
             name: 'evolution_map.nii.gz',
             colormap: 'jet',
             cal_min: 0,
@@ -175,7 +175,7 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
         }
       }
     }
-    loadNiiVue();
+    loadNiiVue(evolutionMapUrl);
 
     return () => {
       disposed = true;
@@ -433,7 +433,11 @@ export function TemporalWorkbench({ account, initialSubjectId, initialAnalysisId
                   {m.volume_change_ml.toFixed(2)}
                 </strong>
                 <span className="text-xs text-muted-foreground">
-                  mL ({m.volume_change_percent.toFixed(1)}%)
+                  mL (
+                  {m.volume_change_percent !== null
+                    ? `${m.volume_change_percent.toFixed(1)}%`
+                    : '—'}
+                  )
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">

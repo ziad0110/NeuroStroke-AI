@@ -1,0 +1,14 @@
+{
+  "file": "NeuroStroke_Datasets_Report_AR.pdf",
+  "pages": 12,
+  "direction": "rtl",
+  "print_overflow_pages": [],
+  "images_from_real_data": true,
+  "image_references": 20,
+  "text_characters": 11924,
+  "source_links": 50,
+  "bytes": 3112904,
+  "sha256": "5f46a74d4a4bfe968066d39408564bba9d902df275d2510730e125c2bc946a51",
+  "bhsd_audited_volumes": 192,
+  "bhsd_axial_slices": 6404
+}

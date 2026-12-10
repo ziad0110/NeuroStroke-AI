@@ -19,3 +19,4 @@
 # Keep the upstream OFL licences verbatim, including their existing trailing space.
 services/api/resources/fonts/*-OFL.txt whitespace=-blank-at-eol
 assets/anatomy/mni-icbm152-2009c/COPYING.txt whitespace=-blank-at-eol
+*.pt binary

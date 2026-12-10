@@ -1,6 +1,9 @@
 'use client';
 import { createContext, useContext, useEffect, useState } from 'react';
 const words = {
+  guide: ['Start here', 'ابدأ هنا'],
+  multiAgent: ['Hybrid & Agents', 'الهجين والوكلاء'],
+  patientPortal: ['Patient Companion', 'بوابة المريض'],
   workspace: ['Workspace', 'مساحة العمل'],
   studies: ['Studies', 'الفحوص'],
   datasets: ['Datasets', 'مجموعات البيانات'],

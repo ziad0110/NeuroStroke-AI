@@ -1,0 +1,6 @@
+﻿label,name,volumes_containing_type,slices_containing_type,single_type_slices,single_type_volumes
+1,epidural,23,181,120,11
+2,intraparenchymal,127,888,330,11
+3,intraventricular,104,713,230,8
+4,subarachnoid,109,976,428,9
+5,subdural,70,765,373,10

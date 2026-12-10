@@ -16,7 +16,7 @@ export default function Dashboard() {
   return me.data && <ProjectOverview account={me.data} />;
 }
 function ProjectOverview({ account }: { account: Account }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const r = useResearchText();
   const { projectId } = useProject(account);
   const studies = useResource<StudyPage>(
@@ -48,6 +48,24 @@ function ProjectOverview({ account }: { account: Account }) {
           </Link>
         }
       />
+      <div className="learning-dashboard-entry panel">
+        <div>
+          <strong>
+            {locale === 'ar'
+              ? 'جديد على المنصة؟ ابدأ بخطوات واضحة.'
+              : 'New to the studio? Start with a guided introduction.'}
+          </strong>
+          <p>
+            {locale === 'ar'
+              ? 'افهم الأدوات وجرّب العينة الاصطناعية قبل العمل على بياناتك.'
+              : 'Understand the tools and try the synthetic sample before working with your data.'}
+          </p>
+        </div>
+        <Link href="/guide" className="button">
+          {t('guide')}
+          <ArrowUpRight size={16} />
+        </Link>
+      </div>
       <div className="metrics-grid">
         {[
           [Files, t('registered'), overview.data?.study_count ?? '—'],

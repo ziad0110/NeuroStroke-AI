@@ -1,0 +1,74 @@
+[
+  {
+    "title": "بيانات المشروع وملاءمتها لمتطلبات البحث",
+    "eyebrow": "جامعة الرازي · تخصص الذكاء الاصطناعي",
+    "class": "cover",
+    "subtitle": ""
+  },
+  {
+    "title": "مطابقة شروط البحث",
+    "eyebrow": "قراءة سريعة",
+    "class": "",
+    "subtitle": ""
+  },
+  {
+    "title": "ISLES 2022 — صور MRI للسكتة الإقفارية",
+    "eyebrow": "المجموعة الأولى",
+    "class": "",
+    "subtitle": ""
+  },
+  {
+    "title": "مثال حقيقي — صورة DWI وقناع الآفة",
+    "eyebrow": "ISLES 2022 · قراءة القناع",
+    "class": "example",
+    "subtitle": ""
+  },
+  {
+    "title": "BHSD — خمسة أنواع نزف موثّقة بالأقنعة",
+    "eyebrow": "المجموعة الثانية",
+    "class": "dense",
+    "subtitle": ""
+  },
+  {
+    "title": "نزف فوق الجافية",
+    "eyebrow": "BHSD · مثال الفئة 1",
+    "class": "example",
+    "subtitle": ""
+  },
+  {
+    "title": "نزف داخل نسيج الدماغ",
+    "eyebrow": "BHSD · مثال الفئة 2",
+    "class": "example",
+    "subtitle": ""
+  },
+  {
+    "title": "نزف داخل البطينات",
+    "eyebrow": "BHSD · مثال الفئة 3",
+    "class": "example",
+    "subtitle": ""
+  },
+  {
+    "title": "نزف تحت العنكبوتية",
+    "eyebrow": "BHSD · مثال الفئة 4",
+    "class": "example",
+    "subtitle": ""
+  },
+  {
+    "title": "نزف تحت الجافية",
+    "eyebrow": "BHSD · مثال الفئة 5",
+    "class": "example",
+    "subtitle": ""
+  },
+  {
+    "title": "تعريف التصنيف ومنع تسرب بيانات المرضى",
+    "eyebrow": "ما يجب تثبيته قبل التدريب",
+    "class": "",
+    "subtitle": ""
+  },
+  {
+    "title": "التفسير البصري والدلالي وحدود الاستنتاج",
+    "eyebrow": "من الصورة إلى شرح مفهوم",
+    "class": "",
+    "subtitle": ""
+  }
+]

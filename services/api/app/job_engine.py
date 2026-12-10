@@ -233,6 +233,21 @@ def dispatch(job_id):
         pool.submit(process_job, job_id)
 
 
+@celery_app.task(name="neurostroke.experiment_run", acks_late=True)
+def process_experiment_run(run_id):
+    """Execute a queued batch experiment run asynchronously across all snapshot split cases."""
+    from .routes_science import execute_experiment_run_by_id
+
+    execute_experiment_run_by_id(run_id)
+
+
+def dispatch_experiment_run(run_id):
+    if settings().job_backend == "celery":
+        process_experiment_run.delay(run_id)
+    else:
+        pool.submit(process_experiment_run, run_id)
+
+
 def recover_and_publish():
     from .uploads import expire_uploads
 

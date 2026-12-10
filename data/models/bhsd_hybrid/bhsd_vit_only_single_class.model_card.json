@@ -1,0 +1,287 @@
+{
+  "weights_file": "data\\models\\bhsd_hybrid\\bhsd_vit_only_single_class.pt",
+  "weights_sha256": "33cf08290a5ccb288c10aaeeb0a636edac1ad9e871ec54ae9ff22fbef0b8bf45",
+  "config": {
+    "arch_mode": "vit_only",
+    "task_mode": "single_class",
+    "num_classes": 5,
+    "in_chans": 3,
+    "cnn_backbone": "resnet34",
+    "vit_backbone": "vit_tiny_patch16_224",
+    "embed_dim": 256,
+    "dropout": 0.25,
+    "img_size": 224,
+    "use_mask_decoder": false,
+    "input_mode": "3window",
+    "temperature": 1.6606643078436403,
+    "ct_windows": [
+      [
+        40.0,
+        80.0
+      ],
+      [
+        75.0,
+        215.0
+      ],
+      [
+        600.0,
+        2800.0
+      ]
+    ],
+    "classes": [
+      "epidural",
+      "intraparenchymal",
+      "intraventricular",
+      "subarachnoid",
+      "subdural"
+    ]
+  },
+  "metadata": {
+    "trained_at_utc": "2026-12-10T17:10:24.431642+00:00",
+    "training_stage": "full_training",
+    "dataset": "BHSD (label_192)",
+    "task_mode": "single_class",
+    "run_label": "ablation",
+    "device": "cpu",
+    "epochs": 12,
+    "seed": 20261028,
+    "param_count": 5575493,
+    "elapsed_seconds": 1010.72,
+    "test_metrics": {
+      "n_samples": 202,
+      "accuracy": 0.4109,
+      "accuracy_bootstrap_95ci": {
+        "mean": 0.4109,
+        "ci_low": 0.3465,
+        "ci_high": 0.4752
+      },
+      "macro_f1": 0.3865,
+      "macro_auroc": 0.7381,
+      "per_class": {
+        "epidural": {
+          "precision": 0.4,
+          "recall": 0.1667,
+          "f1": 0.2353,
+          "auroc": 0.8097,
+          "support": 24
+        },
+        "intraparenchymal": {
+          "precision": 0.5333,
+          "recall": 0.5581,
+          "f1": 0.5455,
+          "auroc": 0.8186,
+          "support": 43
+        },
+        "intraventricular": {
+          "precision": 0.4211,
+          "recall": 0.3902,
+          "f1": 0.4051,
+          "auroc": 0.8015,
+          "support": 41
+        },
+        "subarachnoid": {
+          "precision": 0.3611,
+          "recall": 0.2766,
+          "f1": 0.3133,
+          "auroc": 0.5764,
+          "support": 47
+        },
+        "subdural": {
+          "precision": 0.3562,
+          "recall": 0.5532,
+          "f1": 0.4333,
+          "auroc": 0.6844,
+          "support": 47
+        }
+      },
+      "temperature_T": 1.6607,
+      "calibration_before_T": {
+        "ece": 0.25093,
+        "mce": 0.40293,
+        "brier_score": 0.81963,
+        "bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 0,
+            "mean_confidence": 0.05,
+            "empirical_accuracy": 0.0,
+            "gap": 0.0
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 0,
+            "mean_confidence": 0.15,
+            "empirical_accuracy": 0.0,
+            "gap": 0.0
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 1,
+            "mean_confidence": 0.2517,
+            "empirical_accuracy": 0.0,
+            "gap": 0.2517
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 22,
+            "mean_confidence": 0.3648,
+            "empirical_accuracy": 0.2273,
+            "gap": 0.1375
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 42,
+            "mean_confidence": 0.4502,
+            "empirical_accuracy": 0.3571,
+            "gap": 0.093
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 33,
+            "mean_confidence": 0.5528,
+            "empirical_accuracy": 0.3636,
+            "gap": 0.1892
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 22,
+            "mean_confidence": 0.6524,
+            "empirical_accuracy": 0.3182,
+            "gap": 0.3342
+          },
+          {
+            "bin_low": 0.7,
+            "bin_high": 0.8,
+            "count": 25,
+            "mean_confidence": 0.7516,
+            "empirical_accuracy": 0.4,
+            "gap": 0.3516
+          },
+          {
+            "bin_low": 0.8,
+            "bin_high": 0.9,
+            "count": 36,
+            "mean_confidence": 0.8474,
+            "empirical_accuracy": 0.4444,
+            "gap": 0.4029
+          },
+          {
+            "bin_low": 0.9,
+            "bin_high": 1.0,
+            "count": 21,
+            "mean_confidence": 0.9339,
+            "empirical_accuracy": 0.619,
+            "gap": 0.3148
+          }
+        ]
+      },
+      "calibration_after_T": {
+        "ece": 0.0764,
+        "mce": 0.20527,
+        "brier_score": 0.71823,
+        "bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 0,
+            "mean_confidence": 0.05,
+            "empirical_accuracy": 0.0,
+            "gap": 0.0
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 0,
+            "mean_confidence": 0.15,
+            "empirical_accuracy": 0.0,
+            "gap": 0.0
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 6,
+            "mean_confidence": 0.2875,
+            "empirical_accuracy": 0.3333,
+            "gap": 0.0458
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 65,
+            "mean_confidence": 0.3533,
+            "empirical_accuracy": 0.3385,
+            "gap": 0.0149
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 46,
+            "mean_confidence": 0.4372,
+            "empirical_accuracy": 0.413,
+            "gap": 0.0242
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 35,
+            "mean_confidence": 0.5481,
+            "empirical_accuracy": 0.3429,
+            "gap": 0.2053
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 35,
+            "mean_confidence": 0.64,
+            "empirical_accuracy": 0.5143,
+            "gap": 0.1258
+          },
+          {
+            "bin_low": 0.7,
+            "bin_high": 0.8,
+            "count": 10,
+            "mean_confidence": 0.7436,
+            "empirical_accuracy": 0.6,
+            "gap": 0.1436
+          },
+          {
+            "bin_low": 0.8,
+            "bin_high": 0.9,
+            "count": 5,
+            "mean_confidence": 0.8113,
+            "empirical_accuracy": 0.8,
+            "gap": 0.0113
+          },
+          {
+            "bin_low": 0.9,
+            "bin_high": 1.0,
+            "count": 0,
+            "mean_confidence": 0.95,
+            "empirical_accuracy": 0.0,
+            "gap": 0.0
+          }
+        ]
+      },
+      "mean_gate_weights": {
+        "cnn": 0.0,
+        "vit": 1.0
+      },
+      "mean_disagreement_js": 0.0,
+      "aux_mask_dice_mean": null,
+      "gradcam_pointing_game_hit_rate": 0.0099,
+      "gradcam_mean_energy_inside_mask": 0.0062,
+      "gradcam_evaluated_slices": 202,
+      "arch_mode": "vit_only",
+      "elapsed_seconds": 1010.72,
+      "param_count": 5575493
+    },
+    "storage_dtype": "float16"
+  }
+}

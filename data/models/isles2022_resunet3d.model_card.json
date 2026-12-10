@@ -1,0 +1,79 @@
+{
+  "name": "NeuroStroke ResUNet3D (DWI+ADC)",
+  "version": "1.0.0-smoke",
+  "adapter": "http",
+  "weights_file": "C:\\Users\\ziad\\Desktop\\NeuroStroke_AI_Codex_Starter_Bundle\\data\\models\\isles2022_resunet3d.pt",
+  "weights_sha256": "51020b53f934beb721ad1f2d4c6de9c0f59982f5fc9a703d607f0869ab3c444b",
+  "weights_bytes": 3222700,
+  "profile": {
+    "contract_version": "1.0",
+    "required_sequences": [
+      "DWI",
+      "ADC"
+    ],
+    "input_array_order": "ijk",
+    "spatial_units": "mm",
+    "output_grid": "source",
+    "labels": {
+      "background": 0,
+      "lesion": 1
+    },
+    "preprocessing_owner": "service",
+    "preprocessing_recipe": "Foreground-masked (DWI>0) 0.5%-99.5% clipped Z-score per channel + cell-centered isotropic resampling to [2.0, 2.0, 2.0] mm (isles2022-zscore-2mm-v1).",
+    "postprocessing_recipe": "Gaussian-weighted 3D sliding-window ([64, 64, 48], 50% overlap) with 3D MC Dropout mean temperature-scaled sigmoid (T*=4.0), affine inverse map to native grid, foreground masking, and binary threshold 0.5 (sliding-window-sigmoid-inverse-v1).",
+    "probability_semantics": "Mean voxelwise foreground sigmoid probability across MC Dropout forward passes.",
+    "uncertainty_method": "Monte Carlo Dropout 3D (Gal & Ghahramani 2016) across ResUNet3D decoder/encoder blocks.",
+    "calibration_limitations": "Research Use Only. Temperature scaled on ISLES-2022 internal validation split only; not validated for external clinical scanners or clinical prognosis."
+  },
+  "environment": {
+    "python": "3.12.13",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.5",
+    "nibabel": "5.5.0"
+  },
+  "metadata": {
+    "trained_at_utc": "2026-12-05T13:03:54.404736+00:00",
+    "training_stage": "smoke_validation",
+    "dataset": "ISLES-2022",
+    "split_file": "training/isles2022/split_v1.json",
+    "split_sha256": "39dcbaefed13f4fa45a46cf494e0ae30bc9d809bb2b8994a26c64075d1b87327",
+    "train_subject_count": 8,
+    "val_subject_count": 3,
+    "heldout_test_excluded": true,
+    "epochs": 2,
+    "seed": 20261028,
+    "param_count": 801025,
+    "elapsed_seconds": 56.64,
+    "device": "cpu",
+    "best_val_metrics": {
+      "val_evaluated_cases": 3,
+      "val_dice_mean": 0.0189,
+      "val_dice_median": 0.0099,
+      "val_dice_std": 0.0189
+    },
+    "final_val_metrics": {
+      "val_evaluated_cases": 3,
+      "val_dice_mean": 0.0189,
+      "val_dice_median": 0.0099,
+      "val_dice_std": 0.0189
+    },
+    "preprocessing_version": "isles2022-zscore-2mm-v1",
+    "postprocessing_version": "sliding-window-sigmoid-inverse-v1"
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.9064,
+      "lr": 0.0005
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.8502,
+      "lr": 0.0,
+      "val_evaluated_cases": 3,
+      "val_dice_mean": 0.0189,
+      "val_dice_median": 0.0099,
+      "val_dice_std": 0.0189
+    }
+  ]
+}

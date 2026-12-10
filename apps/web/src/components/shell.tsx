@@ -23,6 +23,10 @@ import {
   LogOut,
   Menu,
   X,
+  BookOpen,
+  ChevronDown,
+  HeartPulse,
+  Cpu,
 } from 'lucide-react';
 import { useState } from 'react';
 import { api, type Account } from '@/lib/api';
@@ -32,7 +36,10 @@ import { useResearchText } from '@/lib/research-i18n';
 import { useLocale } from '@/lib/i18n';
 import { useAnatomyText } from '@/lib/anatomy-text';
 import { ResearchNotice } from './ui';
+import { useExperience } from '@/lib/experience-context';
 const nav = [
+  ['/guide', 'guide', BookOpen],
+  ['/multi-agent', 'multiAgent', Cpu],
   ['/workspace', 'workspace', BrainCircuit],
   ['/anatomy', 'anatomy', BrainCircuit],
   ['/dashboard', 'dashboard', PanelsTopLeft],
@@ -46,6 +53,15 @@ const nav = [
   ['/reports', 'reports', FileChartColumn],
   ['/admin', 'admin', ShieldCheck],
 ] as const;
+const advancedSections = new Set([
+  'datasets',
+  'models',
+  'experiments',
+  'lab',
+  'annotations',
+  'comparisons',
+  'admin',
+]);
 function ProjectPicker() {
   const me = useResource<Account>('/me');
   const { projectId, selectProject } = useProject(me.data);
@@ -73,10 +89,29 @@ function ProjectPicker() {
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const { t, theme, toggleLocale, toggleTheme } = useLocale();
+  const { t, locale, theme, toggleLocale, toggleTheme } = useLocale();
+  const { mode, setMode } = useExperience();
   const a = useAnatomyText();
   const [menu, setMenu] = useState(false);
-  const publicPage = path === '/' || path === '/login';
+  const publicPage = path === '/' || path === '/login' || path.startsWith('/patient');
+  const ar = locale === 'ar';
+  const advancedNav = nav.filter(([, key]) => advancedSections.has(key));
+  const basicNav = nav.filter(([, key]) => !advancedSections.has(key));
+  function renderNav([href, key, Icon]: (typeof nav)[number]) {
+    return (
+      <Link
+        onClick={() => setMenu(false)}
+        className={`nav-item ${path.startsWith(href) ? 'active' : ''}`}
+        href={href}
+        key={href}
+        aria-current={path.startsWith(href) ? 'page' : undefined}
+      >
+        <Icon size={18} />
+        <span>{href === '/anatomy' ? a('explorer') : t(key)}</span>
+        {path.startsWith(href) && <span className="nav-dot" />}
+      </Link>
+    );
+  }
   const name = path.startsWith('/workspace')
     ? t('workspace')
     : nav.find((n) => path.startsWith(n[0]))
@@ -107,18 +142,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </Link>
           <div className="nav-caption">{t('workspace')}</div>
           <nav aria-label={t('workspace')}>
-            {nav.map(([href, key, Icon]) => (
-              <Link
-                onClick={() => setMenu(false)}
-                className={`nav-item ${path.startsWith(href) ? 'active' : ''}`}
-                href={href}
-                key={href}
+            {basicNav.map(renderNav)}
+            {mode === 'simple' ? (
+              <details
+                className="advanced-navigation"
+                key={path.split('/')[1]}
+                open={advancedNav.some(([href]) => path.startsWith(href))}
               >
-                <Icon size={18} />
-                <span>{href === '/anatomy' ? a('explorer') : t(key)}</span>
-                {path.startsWith(href) && <span className="nav-dot" />}
-              </Link>
-            ))}
+                <summary>
+                  <FlaskConical size={17} />
+                  <span>{ar ? 'أدوات البحث المتقدمة' : 'Advanced research tools'}</span>
+                  <ChevronDown size={14} />
+                </summary>
+                <p>
+                  {ar
+                    ? 'التجارب والنماذج والمراجعة والإدارة، حسب صلاحيات حسابك.'
+                    : 'Experiments, models, review and administration, subject to your account permissions.'}
+                </p>
+                {advancedNav.map(renderNav)}
+              </details>
+            ) : (
+              advancedNav.map(renderNav)
+            )}
           </nav>
           <div className="sidebar-bottom">
             <div className="project-card">
@@ -128,6 +173,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </div>
               <Activity size={17} />
             </div>
+            <Link className="nav-item" href="/patient">
+              <HeartPulse size={18} />
+              {t('patientPortal')}
+            </Link>
             <Link className="nav-item" href="/settings">
               <Settings size={18} />
               {t('settings')}
@@ -169,6 +218,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <div className="topbar-actions">
+            {!publicPage && (
+              <div
+                className="experience-toggle"
+                role="group"
+                aria-label={ar ? 'طريقة عرض الأدوات' : 'Tool display mode'}
+              >
+                <button
+                  type="button"
+                  aria-pressed={mode === 'simple'}
+                  onClick={() => setMode('simple')}
+                >
+                  {ar ? 'مبسّط' : 'Simple'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={mode === 'advanced'}
+                  onClick={() => setMode('advanced')}
+                >
+                  {ar ? 'متقدم' : 'Advanced'}
+                </button>
+              </div>
+            )}
             {!publicPage && <ProjectPicker />}
             <span className="research-pill">
               <span className="live-dot" />

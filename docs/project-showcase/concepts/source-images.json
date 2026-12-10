@@ -1,0 +1,75 @@
+{
+  "method": "Original HTML/CSS/SVG interface design; unmodified human MRI screenshots displayed through CSS crops; invented illustration masks are SVG overlays, not data or predictions",
+  "sources": {
+    "anatomy-axial": {
+      "file": "anatomy-axial.jpg",
+      "sha256": "65d944501368d3a624b62abe72d7d037e9b76a6e02eb4ac3e5db0d1c0ebb2c0a",
+      "image_size": [
+        2400,
+        1350
+      ],
+      "css_crop": [
+        1010,
+        333,
+        562,
+        669
+      ]
+    },
+    "anatomy-coronal": {
+      "file": "anatomy-coronal.jpg",
+      "sha256": "bc2ca46a37c7a5a3ef356cd61fa38ad8c3ef0145cf414a8e976c99b12b4a920f",
+      "image_size": [
+        2400,
+        1350
+      ],
+      "css_crop": [
+        968,
+        371,
+        645,
+        608
+      ]
+    },
+    "anatomy-sagittal": {
+      "file": "anatomy-sagittal.jpg",
+      "sha256": "748817e1ed19fdfe8f8d1115fadda9d8563814a557cd157863089bc92107d6df",
+      "image_size": [
+        2400,
+        1350
+      ],
+      "css_crop": [
+        893,
+        366,
+        793,
+        643
+      ]
+    },
+    "anatomy-cutaway": {
+      "file": "anatomy-cutaway.jpg",
+      "sha256": "4516804915c219126749a42a3ee4c3d102df8fe3ef0a463d81935e90fed3f2f7",
+      "image_size": [
+        2400,
+        1350
+      ],
+      "css_crop": [
+        1032,
+        367,
+        588,
+        560
+      ]
+    },
+    "anatomy-whole": {
+      "file": "anatomy-whole.jpg",
+      "sha256": "22ca89f651597181744c0390485aef69c86e247bedddfc9fb5df3efeb99e747e",
+      "image_size": [
+        2400,
+        1350
+      ],
+      "css_crop": [
+        1014,
+        436,
+        563,
+        491
+      ]
+    }
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "source": "Direct rendering of actual downloaded NIfTI images and reference masks; no image generation or model predictions.",
+  "bhsd": {
+    "2": {
+      "file": "ID_ca7bbeab_ID_228e9cbe5c.nii.gz",
+      "image_path": "label_192/images/ID_ca7bbeab_ID_228e9cbe5c.nii.gz",
+      "mask_path": "label_192/ground truths/ID_ca7bbeab_ID_228e9cbe5c.nii.gz",
+      "slice_index_zero_based": 22,
+      "score": [
+        1,
+        12350
+      ],
+      "volume_labels": [
+        2,
+        3,
+        4
+      ],
+      "slice_labels": [
+        2
+      ],
+      "display_files": [
+        "bhsd-2-original.png",
+        "bhsd-2-mask.png",
+        "bhsd-2-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -2048.0,
+        "maximum": 2993.0,
+        "percentiles": [
+          -2048.0,
+          -968.0,
+          1228.0
+        ]
+      }
+    },
+    "3": {
+      "file": "ID_aaf2973d_ID_4002bc3ced.nii.gz",
+      "image_path": "label_192/images/ID_aaf2973d_ID_4002bc3ced.nii.gz",
+      "mask_path": "label_192/ground truths/ID_aaf2973d_ID_4002bc3ced.nii.gz",
+      "slice_index_zero_based": 13,
+      "score": [
+        1,
+        4948
+      ],
+      "volume_labels": [
+        2,
+        3
+      ],
+      "slice_labels": [
+        3
+      ],
+      "display_files": [
+        "bhsd-3-original.png",
+        "bhsd-3-mask.png",
+        "bhsd-3-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -1024.0,
+        "maximum": 1825.0,
+        "percentiles": [
+          -1022.0,
+          -965.0,
+          965.0
+        ]
+      }
+    },
+    "5": {
+      "file": "ID_05331dc6_ID_47213b7e2e.nii.gz",
+      "image_path": "label_192/images/ID_05331dc6_ID_47213b7e2e.nii.gz",
+      "mask_path": "label_192/ground truths/ID_05331dc6_ID_47213b7e2e.nii.gz",
+      "slice_index_zero_based": 23,
+      "score": [
+        1,
+        10829
+      ],
+      "volume_labels": [
+        2,
+        4,
+        5
+      ],
+      "slice_labels": [
+        5
+      ],
+      "display_files": [
+        "bhsd-5-original.png",
+        "bhsd-5-mask.png",
+        "bhsd-5-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -3024.0,
+        "maximum": 2519.0,
+        "percentiles": [
+          -3024.0,
+          -967.0,
+          1145.0
+        ]
+      }
+    },
+    "4": {
+      "file": "ID_66a9a60e_ID_3a4f389a07.nii.gz",
+      "image_path": "label_192/images/ID_66a9a60e_ID_3a4f389a07.nii.gz",
+      "mask_path": "label_192/ground truths/ID_66a9a60e_ID_3a4f389a07.nii.gz",
+      "slice_index_zero_based": 25,
+      "score": [
+        1,
+        7697
+      ],
+      "volume_labels": [
+        3,
+        4
+      ],
+      "slice_labels": [
+        4
+      ],
+      "display_files": [
+        "bhsd-4-original.png",
+        "bhsd-4-mask.png",
+        "bhsd-4-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -1024.0,
+        "maximum": 23327.0,
+        "percentiles": [
+          -1008.0,
+          -949.0,
+          1397.0
+        ]
+      }
+    },
+    "1": {
+      "file": "ID_7860208e_ID_f68c193b69.nii.gz",
+      "image_path": "label_192/images/ID_7860208e_ID_f68c193b69.nii.gz",
+      "mask_path": "label_192/ground truths/ID_7860208e_ID_f68c193b69.nii.gz",
+      "slice_index_zero_based": 18,
+      "score": [
+        1,
+        11285
+      ],
+      "volume_labels": [
+        1
+      ],
+      "slice_labels": [
+        1
+      ],
+      "display_files": [
+        "bhsd-1-original.png",
+        "bhsd-1-mask.png",
+        "bhsd-1-overlay.png"
+      ],
+      "display_window": [
+        0.0,
+        80.0
+      ],
+      "display_method": "display_range_0_to_80_in_stored_scaled_values",
+      "intensity_summary": {
+        "minimum": -1024.0,
+        "maximum": 2976.0,
+        "percentiles": [
+          -1017.0,
+          -975.0,
+          1138.0
+        ]
+      }
+    }
+  },
+  "isles": {
+    "subject_id": "sub-strokecase0001",
+    "image_path": "ISLES-2022/ISLES-2022/sub-strokecase0001/ses-0001/dwi/sub-strokecase0001_ses-0001_dwi.nii/sub-strokeperf0041_ses-20180528_ornt-2iso_skull-stripped_sequ-307_dwi.nii",
+    "mask_path": "ISLES-2022/ISLES-2022/derivatives/sub-strokecase0001/ses-0001/sub-strokecase0001_ses-0001_msk.nii",
+    "slice_index_zero_based": 44,
+    "display_files": [
+      "isles-original.png",
+      "isles-mask.png",
+      "isles-overlay.png"
+    ],
+    "display_window": [
+      0.0,
+      457.2853698730469
+    ]
+  },
+  "display": "Canonical NIfTI axis orientation; same image and mask geometry. Gray intensities scaled only for display. Masks shown as reference overlays. No added lesion voxels. In-plane proportions preserve voxel spacing."
+}

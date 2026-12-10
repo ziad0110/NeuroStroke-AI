@@ -1,16 +1,31 @@
 from datetime import datetime, timezone
+import hashlib
 from typing import Literal
+from uuid import uuid4
 import numpy as np
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
-from .contracts import StrictModel, same_grid
-from .db import get_db
+from .adapters import InferenceInput, adapter_for
+from .contracts import AdapterError, StrictModel, same_grid, validate_output
+from .db import SessionLocal, get_db
+from .job_engine import dispatch_experiment_run
 from .models import Asset, Audit, Job, Membership, ModelVersion, Prediction, Series, Study
-from .research_core import asset_link, event, owned, utc_time
+from .neuro_symbolic import interpret_lesion_evidence
+from .research_core import (
+    asset_link,
+    event,
+    generated_phantom,
+    input_assets,
+    measurement_for,
+    owned,
+    store_image,
+    utc_time,
+)
 from .research_models import (
     Annotation,
     AnnotationVersion,
@@ -84,6 +99,78 @@ def profile(ident: str, db: Session = Depends(get_db), user=Depends(current_user
     if asset.purpose not in MASK_PURPOSES or asset.status != "validated":
         raise HTTPException(422, "Shape analysis requires a validated binary mask")
     return {"mask_asset_id": ident, "mask_sha256": asset.sha256, **compute("shape", asset)}
+
+
+class NeuroSymbolicInput(StrictModel):
+    mask_asset_id: str | None = None
+    prediction_id: str | None = None
+    recent_tia_or_stroke_1m: bool = False
+    stroke_etiology: Literal[
+        "undetermined", "small_vessel", "cardioembolic", "uncommon_high_risk", "large_artery_atherosclerosis"
+    ] = "undetermined"
+    multiple_vascular_circulations: bool = False
+    infarcts_different_ages: bool = False
+    isolated_cortical_infarct: bool = False
+    multiple_acute_infarcts: bool | None = None
+
+
+@router.get("/studies/{ident}/neuro-symbolic")
+def study_neuro_symbolic_get(
+    ident: str,
+    mask_asset_id: str | None = None,
+    prediction_id: str | None = None,
+    recent_tia_or_stroke_1m: bool = False,
+    stroke_etiology: Literal[
+        "undetermined", "small_vessel", "cardioembolic", "uncommon_high_risk", "large_artery_atherosclerosis"
+    ] = "undetermined",
+    multiple_vascular_circulations: bool = False,
+    infarcts_different_ages: bool = False,
+    isolated_cortical_infarct: bool = False,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    payload = NeuroSymbolicInput(
+        mask_asset_id=mask_asset_id,
+        prediction_id=prediction_id,
+        recent_tia_or_stroke_1m=recent_tia_or_stroke_1m,
+        stroke_etiology=stroke_etiology,
+        multiple_vascular_circulations=multiple_vascular_circulations,
+        infarcts_different_ages=infarcts_different_ages,
+        isolated_cortical_infarct=isolated_cortical_infarct,
+    )
+    return study_neuro_symbolic(ident, payload=payload, db=db, user=user)
+
+
+@router.post("/studies/{ident}/neuro-symbolic")
+def study_neuro_symbolic(
+    ident: str,
+    payload: NeuroSymbolicInput | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    study = owned(db, user, Study, ident)
+    req = payload or NeuroSymbolicInput()
+    mask = None
+    if req.prediction_id:
+        pred = owned(db, user, Prediction, req.prediction_id)
+        if pred.study_id != study.id:
+            raise HTTPException(422, "Prediction must belong to this study")
+        mask = db.get(Asset, pred.mask_asset_id) if pred.mask_asset_id else None
+    elif req.mask_asset_id:
+        mask = mask_for(db, user, req.mask_asset_id, study.id)
+    else:
+        mask = db.scalar(
+            select(Asset)
+            .where(Asset.study_id == study.id, Asset.purpose.in_(MASK_PURPOSES), Asset.status == "validated")
+            .order_by(Asset.created_at.desc())
+        )
+    measured = measurement_for(db, mask) if mask else None
+    clinical = req.model_dump(exclude={"mask_asset_id", "prediction_id"}, exclude_none=True)
+    return {
+        "study_id": study.id,
+        "study_code": study.study_code,
+        **interpret_lesion_evidence(measured, clinical=clinical, is_demo=study.is_demo),
+    }
 
 
 class ComparisonInput(StrictModel):
@@ -407,6 +494,261 @@ def challenge_detail(ident: str, db: Session = Depends(get_db), user=Depends(cur
     return serialize_challenge(row, db, user)
 
 
+class ChallengeRobustnessInput(StrictModel):
+    model_version_id: str
+    reference_mask_asset_id: str | None = None
+
+
+@router.post("/challenges/{ident}/evaluate", status_code=201)
+def evaluate_challenge_robustness(
+    ident: str,
+    payload: ChallengeRobustnessInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    challenge = owned(db, user, Challenge, ident, "evaluation.run")
+    study = db.get(Study, challenge.study_id)
+    model = owned(db, user, ModelVersion, payload.model_version_id)
+    if model.project_id != challenge.project_id:
+        raise HTTPException(422, "Model version must belong to the same project")
+    if model.adapter == "mock":
+        raise HTTPException(
+            422,
+            "Mock dry-run adapter produces no segmentation mask; choose an active HTTP model or fixture adapter",
+        )
+    if model.status != "ready":
+        raise HTTPException(422, "Model version must be in 'ready' status to run robustness evaluation")
+
+    required = list(model.required_sequences or [])
+    if challenge.sequence not in required:
+        raise HTTPException(
+            422,
+            f"Challenge perturbs {challenge.sequence}, which is not in this model's required sequences ({required})",
+        )
+
+    orig_assets = input_assets(db, study)
+    missing = [seq for seq in required if seq not in orig_assets]
+    if missing:
+        raise HTTPException(422, f"Study is missing required MRI sequences: {', '.join(missing)}")
+
+    variant_asset = db.get(Asset, challenge.variant_asset_id)
+    if not variant_asset or variant_asset.status != "validated":
+        raise HTTPException(422, "Challenge variant asset is unavailable")
+
+    # Build perturbed input sequence dictionary substituting only the perturbed sequence
+    seq_bytes: dict[str, bytes] = {}
+    seq_geom: dict[str, dict] = {}
+    seq_sha: dict[str, str] = {}
+    for seq in required:
+        src = variant_asset if seq == challenge.sequence else orig_assets[seq]
+        raw = storage.get(src.storage_key)
+        if hashlib.sha256(raw).hexdigest() != src.sha256:
+            raise HTTPException(409, f"Stored checksum mismatch for {seq}")
+        seq_bytes[seq] = raw
+        seq_geom[seq] = src.geometry
+        seq_sha[seq] = src.sha256
+
+    reference_geom = next(iter(seq_geom.values()))
+    if not all(same_grid(reference_geom, g) for g in seq_geom.values()):
+        raise HTTPException(422, "Input and challenge variant grids must match exactly")
+
+    req = InferenceInput(
+        sequences=seq_bytes,
+        geometry=seq_geom,
+        model_version=model.id,
+        is_synthetic=generated_phantom(db, study),
+        study_id=study.id,
+        job_id=f"challenge-{challenge.id}-{uuid4().hex[:8]}",
+        profile=model.profile,
+        input_sha256=seq_sha,
+        weights_sha256=model.weights_sha256,
+    )
+
+    try:
+        pred_result = adapter_for(model.adapter).predict(req)
+    except AdapterError as exc:
+        raise HTTPException(422, f"Model robustness inference failed ({exc.code}): {exc.message}") from exc
+
+    mask_bytes = pred_result.get("mask")
+    if not mask_bytes:
+        raise HTTPException(422, "Model adapter did not return a binary segmentation mask")
+
+    try:
+        mask_image, mask_geom = validate_output(mask_bytes, reference_geom, probability=False)
+    except AdapterError as exc:
+        raise HTTPException(422, f"Returned mask failed validation ({exc.code}): {exc.message}") from exc
+
+    perturbed_mask_key = (
+        f"projects/{study.project_id}/studies/{study.id}/challenges/masks/"
+        f"{challenge.id[:8]}-{model.id[:8]}-{uuid4().hex[:8]}.nii.gz"
+    )
+    wrote_mask = False
+    try:
+        perturbed_mask_asset = store_image(
+            db,
+            study,
+            mask_image,
+            mask_geom,
+            perturbed_mask_key,
+            "challenge_mask",
+            "synthetic_fixture" if model.adapter == "fixture" else "model_output",
+        )
+        wrote_mask = True
+
+        # Find baseline prediction mask for this model on this study (if any)
+        baseline_pred = db.scalar(
+            select(Prediction)
+            .join(Job, Job.id == Prediction.inference_job_id)
+            .where(
+                Prediction.study_id == study.id,
+                Job.model_version_id == model.id,
+                Prediction.mask_asset_id.is_not(None),
+            )
+            .order_by(Prediction.created_at.desc())
+        )
+        baseline_mask_asset = (
+            db.get(Asset, baseline_pred.mask_asset_id)
+            if baseline_pred and baseline_pred.mask_asset_id
+            else None
+        )
+
+        # Resolve ground-truth / reference mask if requested or available
+        ref_asset = None
+        if payload.reference_mask_asset_id:
+            ref_asset = mask_for(db, user, payload.reference_mask_asset_id, study.id)
+        else:
+            approved_ref = db.scalar(
+                select(AnnotationVersion)
+                .where(AnnotationVersion.study_id == study.id, AnnotationVersion.status == "approved")
+                .order_by(AnnotationVersion.created_at.desc())
+            )
+            if approved_ref:
+                ref_asset = db.get(Asset, approved_ref.mask_asset_id)
+            elif study.is_demo:
+                ref_asset = db.scalar(
+                    select(Asset).where(
+                        Asset.study_id == study.id,
+                        Asset.purpose == "mask",
+                        Asset.status == "validated",
+                    )
+                )
+
+        stability_metrics = (
+            compute("agreement", perturbed_mask_asset, baseline_mask_asset)
+            if baseline_mask_asset and same_grid(perturbed_mask_asset.geometry, baseline_mask_asset.geometry)
+            else None
+        )
+        perturbed_vs_ref = (
+            compute("agreement", perturbed_mask_asset, ref_asset)
+            if ref_asset and same_grid(perturbed_mask_asset.geometry, ref_asset.geometry)
+            else None
+        )
+        baseline_vs_ref = (
+            compute("agreement", baseline_mask_asset, ref_asset)
+            if (
+                baseline_mask_asset
+                and ref_asset
+                and same_grid(baseline_mask_asset.geometry, ref_asset.geometry)
+            )
+            else None
+        )
+
+        dice_drop = None
+        if (
+            baseline_vs_ref
+            and perturbed_vs_ref
+            and baseline_vs_ref.get("dice") is not None
+            and perturbed_vs_ref.get("dice") is not None
+        ):
+            dice_drop = round(float(baseline_vs_ref["dice"] - perturbed_vs_ref["dice"]), 4)
+
+        hd95_delta = None
+        if (
+            baseline_vs_ref
+            and perturbed_vs_ref
+            and baseline_vs_ref.get("hd95_mm") is not None
+            and perturbed_vs_ref.get("hd95_mm") is not None
+        ):
+            hd95_delta = round(float(perturbed_vs_ref["hd95_mm"] - baseline_vs_ref["hd95_mm"]), 4)
+
+        robustness_entry = {
+            "id": str(uuid4()),
+            "evaluated_at": datetime.now(timezone.utc).isoformat(),
+            "model_version_id": model.id,
+            "model_name": model.name,
+            "model_version": model.version,
+            "adapter": model.adapter,
+            "is_synthetic_adapter": model.adapter != "http",
+            "perturbed_mask_asset_id": perturbed_mask_asset.id,
+            "perturbed_mask_sha256": perturbed_mask_asset.sha256,
+            "baseline_mask_asset_id": baseline_mask_asset.id if baseline_mask_asset else None,
+            "reference_mask_asset_id": ref_asset.id if ref_asset else None,
+            "baseline_vs_perturbed": {
+                "dice": stability_metrics["dice"],
+                "iou": stability_metrics["iou"],
+                "hd95_mm": stability_metrics["hd95_mm"],
+                "volume_drift_ml": stability_metrics["signed_volume_difference_ml"],
+            }
+            if stability_metrics
+            else None,
+            "perturbed_vs_reference": {
+                "dice": perturbed_vs_ref["dice"],
+                "iou": perturbed_vs_ref["iou"],
+                "hd95_mm": perturbed_vs_ref["hd95_mm"],
+                "volume_difference_ml": perturbed_vs_ref["absolute_volume_difference_ml"],
+            }
+            if perturbed_vs_ref
+            else None,
+            "baseline_vs_reference": {
+                "dice": baseline_vs_ref["dice"],
+                "iou": baseline_vs_ref["iou"],
+                "hd95_mm": baseline_vs_ref["hd95_mm"],
+            }
+            if baseline_vs_ref
+            else None,
+            "dice_drop": dice_drop,
+            "hd95_delta_mm": hd95_delta,
+            "note": (
+                "Synthetic fixture adapter returns a constant phantom mask invariant to image perturbations; "
+                "connect an active HTTP model service to measure real AI robustness."
+                if model.adapter == "fixture"
+                else "Measured by executing the registered model service directly on the perturbed MRI volume."
+            ),
+        }
+
+        updated_params = dict(challenge.parameters or {})
+        runs = list(updated_params.get("robustness_runs", []))
+        runs.insert(0, robustness_entry)
+        updated_params["robustness_runs"] = runs[:20]
+        challenge.parameters = updated_params
+        flag_modified(challenge, "parameters")
+
+        event(
+            db,
+            user,
+            study,
+            "challenge.robustness_evaluated",
+            {
+                "challenge_id": challenge.id,
+                "model_version_id": model.id,
+                "adapter": model.adapter,
+                "dice_drop": dice_drop,
+                "perturbed_dice": perturbed_vs_ref["dice"] if perturbed_vs_ref else None,
+            },
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        if wrote_mask:
+            storage.delete(perturbed_mask_key)
+        raise
+
+    return {
+        "challenge": serialize_challenge(challenge, db, user),
+        "robustness": robustness_entry,
+    }
+
+
 def aggregate_case_metrics(case_results):
     evaluated = [c for c in case_results if c.get("status") == "evaluated"]
     dice_vals = [c["dice"] for c in evaluated if c.get("dice") is not None]
@@ -496,6 +838,7 @@ class ExperimentRunInput(StrictModel):
     split: Literal["val", "test"] = "val"
     parameters: dict = {}
     training_exclusion_confirmed: bool = False
+    async_mode: bool = False
 
 
 @router.post("/experiments", status_code=201)
@@ -607,33 +950,14 @@ def experiment_runs(
     ]
 
 
-@router.post("/experiments/{ident}/runs", status_code=201)
-def run_experiment(
-    ident: str,
-    payload: ExperimentRunInput,
-    db: Session = Depends(get_db),
-    user=Depends(current_user),
-):
-    experiment = owned(db, user, Experiment, ident, "evaluation.run")
-    model_version = owned(db, user, ModelVersion, payload.model_version_id)
-    if model_version.project_id != experiment.project_id:
-        raise HTTPException(422, "Model version must belong to the same project")
-
-    snapshot = db.get(DatasetSnapshot, experiment.snapshot_id)
-    if not snapshot:
-        raise HTTPException(404, "Dataset snapshot not found")
-
-    split_cases = [c for c in snapshot.manifest.get("cases", []) if c.get("split") == payload.split]
-    if not split_cases:
-        raise HTTPException(422, f"No cases found in split '{payload.split}' in this snapshot")
-
-    if payload.split == "test" and not payload.training_exclusion_confirmed:
-        raise HTTPException(422, "Held-out test evaluation requires training_exclusion_confirmed attestation")
-
+def _evaluate_snapshot_cases(db, experiment, model_version, snapshot, split, training_exclusion_confirmed):
+    split_cases = [c for c in snapshot.manifest.get("cases", []) if c.get("split") == split]
     case_results = []
+    synthetic_self_checks = 0
+
     for c in split_cases:
         study = db.get(Study, c["study_id"])
-        if not study:
+        if not study or study.project_id != experiment.project_id:
             continue
 
         pred_mask_id = None
@@ -685,17 +1009,33 @@ def run_experiment(
                 ref_mask_id = demo_ref.id
 
         if pred_mask_id and ref_mask_id:
-            first = mask_for(db, user, pred_mask_id, study.id)
-            second = mask_for(db, user, ref_mask_id, study.id)
-            if same_grid(first.geometry, second.geometry):
+            first = db.get(Asset, pred_mask_id)
+            second = db.get(Asset, ref_mask_id)
+            valid_pair = (
+                first
+                and second
+                and first.project_id == experiment.project_id
+                and second.project_id == experiment.project_id
+                and first.study_id == study.id
+                and second.study_id == study.id
+                and first.purpose in MASK_PURPOSES
+                and second.purpose in MASK_PURPOSES
+                and first.status == "validated"
+                and second.status == "validated"
+            )
+            if valid_pair and same_grid(first.geometry, second.geometry):
                 metrics = compute("agreement", first, second)
+                is_self_check = first.id == second.id or (model_version.adapter != "http" and study.is_demo)
+                if is_self_check:
+                    synthetic_self_checks += 1
                 case_results.append(
                     {
                         "study_id": study.id,
                         "study_code": study.study_code,
                         "subject_code": study.subject_code,
-                        "split": payload.split,
+                        "split": split,
                         "status": "evaluated",
+                        "is_synthetic_self_check": is_self_check,
                         "prediction_asset_id": first.id,
                         "reference_asset_id": second.id,
                         "dice": metrics.get("dice"),
@@ -712,7 +1052,7 @@ def run_experiment(
                         "study_id": study.id,
                         "study_code": study.study_code,
                         "subject_code": study.subject_code,
-                        "split": payload.split,
+                        "split": split,
                         "status": "grid_mismatch",
                         "metrics": None,
                     }
@@ -723,7 +1063,7 @@ def run_experiment(
                     "study_id": study.id,
                     "study_code": study.study_code,
                     "subject_code": study.subject_code,
-                    "split": payload.split,
+                    "split": split,
                     "status": "pending_reference" if not ref_mask_id else "pending_prediction",
                     "metrics": None,
                 }
@@ -736,10 +1076,149 @@ def run_experiment(
         "model_name": model_version.name,
         "model_adapter": model_version.adapter,
         "weights_sha256": model_version.weights_sha256,
-        "split": payload.split,
-        "training_exclusion_confirmed": payload.training_exclusion_confirmed,
+        "split": split,
+        "training_exclusion_confirmed": training_exclusion_confirmed,
+        "synthetic_self_reference_check": synthetic_self_checks > 0,
+        "synthetic_self_reference_cases": synthetic_self_checks,
         "executed_at": datetime.now(timezone.utc).isoformat(),
     }
+    return aggregated, case_results, provenance
+
+
+def execute_experiment_run_by_id(run_id: str):
+    """Background worker entrypoint for asynchronous batch benchmark runs."""
+    with SessionLocal() as db:
+        run = db.get(ExperimentRun, run_id)
+        if not run or run.status not in {"queued", "running"}:
+            return
+        run.status = "running"
+        db.commit()
+        try:
+            experiment = db.get(Experiment, run.experiment_id)
+            model_version = db.get(ModelVersion, run.model_version_id)
+            snapshot = db.get(DatasetSnapshot, experiment.snapshot_id) if experiment else None
+            if not experiment or not model_version or not snapshot:
+                raise RuntimeError("Experiment benchmark references are missing")
+            training_exclusion = bool((run.provenance or {}).get("training_exclusion_confirmed", False))
+            aggregated, case_results, provenance = _evaluate_snapshot_cases(
+                db, experiment, model_version, snapshot, run.split, training_exclusion
+            )
+            provenance["execution_mode"] = "async"
+            run.aggregated_metrics = aggregated
+            run.case_results = case_results
+            run.provenance = provenance
+            run.status = "completed"
+            db.add(
+                Audit(
+                    project_id=experiment.project_id,
+                    actor_id=run.created_by,
+                    action="experiment_run.completed",
+                    entity_id=run.id,
+                    detail={
+                        "run_id": run.id,
+                        "experiment_id": experiment.id,
+                        "model_version_id": model_version.id,
+                        "split": run.split,
+                        "dice_mean": aggregated["dice"]["mean"],
+                        "case_count": aggregated["case_count"],
+                        "execution_mode": "async",
+                    },
+                )
+            )
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            failed = db.get(ExperimentRun, run_id)
+            if failed:
+                failed.status = "failed"
+                failed.provenance = {
+                    **(failed.provenance or {}),
+                    "error": str(exc)[:240],
+                    "failed_at": datetime.now(timezone.utc).isoformat(),
+                }
+                flag_modified(failed, "provenance")
+                db.commit()
+
+
+@router.post("/experiments/{ident}/runs", status_code=201)
+def run_experiment(
+    ident: str,
+    payload: ExperimentRunInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    experiment = owned(db, user, Experiment, ident, "evaluation.run")
+    model_version = owned(db, user, ModelVersion, payload.model_version_id)
+    if model_version.project_id != experiment.project_id:
+        raise HTTPException(422, "Model version must belong to the same project")
+
+    snapshot = db.get(DatasetSnapshot, experiment.snapshot_id)
+    if not snapshot:
+        raise HTTPException(404, "Dataset snapshot not found")
+
+    split_cases = [c for c in snapshot.manifest.get("cases", []) if c.get("split") == payload.split]
+    if not split_cases:
+        raise HTTPException(422, f"No cases found in split '{payload.split}' in this snapshot")
+
+    if payload.split == "test" and not payload.training_exclusion_confirmed:
+        raise HTTPException(422, "Held-out test evaluation requires training_exclusion_confirmed attestation")
+
+    # Automatically dispatch asynchronously for large cohorts (>10 cases) or when requested explicitly.
+    use_async = payload.async_mode or len(split_cases) > 10
+    if use_async:
+        run = ExperimentRun(
+            project_id=experiment.project_id,
+            experiment_id=experiment.id,
+            model_version_id=model_version.id,
+            split=payload.split,
+            parameters=payload.parameters,
+            code_commit=model_version.source_revision,
+            status="queued",
+            aggregated_metrics=aggregate_case_metrics([]),
+            case_results=[],
+            provenance={
+                "snapshot_sha256": snapshot.sha256,
+                "model_version": model_version.version,
+                "model_name": model_version.name,
+                "model_adapter": model_version.adapter,
+                "weights_sha256": model_version.weights_sha256,
+                "split": payload.split,
+                "training_exclusion_confirmed": payload.training_exclusion_confirmed,
+                "execution_mode": "async",
+                "queued_at": datetime.now(timezone.utc).isoformat(),
+            },
+            created_by=user.id,
+        )
+        db.add(run)
+        db.flush()
+        db.add(
+            Audit(
+                project_id=experiment.project_id,
+                actor_id=user.id,
+                action="experiment_run.queued",
+                entity_id=run.id,
+                detail={
+                    "run_id": run.id,
+                    "experiment_id": experiment.id,
+                    "model_version_id": model_version.id,
+                    "split": payload.split,
+                    "case_count": len(split_cases),
+                },
+            )
+        )
+        db.commit()
+        dispatch_experiment_run(run.id)
+        return serialize_experiment_run(run, db)
+
+    aggregated, case_results, provenance = _evaluate_snapshot_cases(
+        db,
+        experiment,
+        model_version,
+        snapshot,
+        payload.split,
+        payload.training_exclusion_confirmed,
+    )
+    provenance["execution_mode"] = "sync"
 
     run = ExperimentRun(
         project_id=experiment.project_id,
@@ -769,6 +1248,7 @@ def run_experiment(
                 "split": payload.split,
                 "dice_mean": aggregated["dice"]["mean"],
                 "case_count": aggregated["case_count"],
+                "execution_mode": "sync",
             },
         )
     )
@@ -1107,15 +1587,47 @@ def create_trustmap_run(
         )
 
     ref_asset = None
+    input_ids = {a.id for a in input_assets}
     if payload.reference_mask_asset_id:
         ref_asset = mask_for(db, user, payload.reference_mask_asset_id, study.id)
     elif payload.method == "temperature_scaling":
-        # Check if an approved annotation or ground-truth mask exists to calibrate against
-        ref_asset = db.scalars(
-            select(Asset)
-            .where(Asset.study_id == study.id, Asset.purpose.in_(MASK_PURPOSES), Asset.status == "validated")
-            .order_by(Asset.created_at.asc())
-        ).first()
+        # Prefer an approved independent annotation mask before falling back to any other validated mask.
+        approved_ref = db.scalar(
+            select(AnnotationVersion)
+            .where(
+                AnnotationVersion.study_id == study.id,
+                AnnotationVersion.status == "approved",
+                AnnotationVersion.mask_asset_id.notin_(input_ids),
+            )
+            .order_by(AnnotationVersion.created_at.desc())
+        )
+        if approved_ref:
+            ref_asset = db.get(Asset, approved_ref.mask_asset_id)
+        if not ref_asset:
+            ref_asset = db.scalars(
+                select(Asset)
+                .where(
+                    Asset.study_id == study.id,
+                    Asset.purpose.in_(MASK_PURPOSES),
+                    Asset.status == "validated",
+                    Asset.id.notin_(input_ids),
+                )
+                .order_by(Asset.created_at.asc())
+            ).first()
+        if not ref_asset:
+            ref_asset = db.scalars(
+                select(Asset)
+                .where(
+                    Asset.study_id == study.id,
+                    Asset.purpose.in_(MASK_PURPOSES),
+                    Asset.status == "validated",
+                )
+                .order_by(Asset.created_at.asc())
+            ).first()
+
+    has_real_probability = any(a.purpose == "probability" for a in input_assets)
+    surrogate_binary_input = not has_real_probability
+    self_calibrated = bool(ref_asset and ref_asset.id in input_ids)
 
     params = {
         "method": payload.method,
@@ -1126,88 +1638,113 @@ def create_trustmap_run(
     }
 
     result, p_bytes, u_bytes = compute_trustmap(input_assets, ref_asset, params)
+    calibration_metrics = {
+        **result["calibration_metrics"],
+        "surrogate_binary_input": surrogate_binary_input,
+        "self_calibrated_warning": self_calibrated,
+    }
+    if surrogate_binary_input or self_calibrated:
+        calibration_metrics["is_calibrated"] = False
 
-    p_key = (
-        f"projects/{study.project_id}/studies/{study.id}/trustmap/prob-"
-        f"{result['probability_sha256'][:16]}.nii.gz"
-    )
-    prob_asset = db.scalar(select(Asset).where(Asset.storage_key == p_key))
-    if not prob_asset:
-        storage.put(p_key, p_bytes)
-        prob_asset = Asset(
+    written_keys: list[str] = []
+    try:
+        p_key = (
+            f"projects/{study.project_id}/studies/{study.id}/trustmap/prob-"
+            f"{result['probability_sha256'][:16]}.nii.gz"
+        )
+        prob_asset = db.scalar(select(Asset).where(Asset.storage_key == p_key))
+        if not prob_asset:
+            storage.put(p_key, p_bytes)
+            written_keys.append(p_key)
+            prob_asset = Asset(
+                project_id=study.project_id,
+                study_id=study.id,
+                storage_key=p_key,
+                purpose="probability",
+                sequence="DWI",
+                size_bytes=len(p_bytes),
+                sha256=result["probability_sha256"],
+                status="validated",
+                geometry=result["probability_geometry"],
+            )
+            db.add(prob_asset)
+            db.flush()
+
+        u_key = (
+            f"projects/{study.project_id}/studies/{study.id}/trustmap/unc-"
+            f"{result['uncertainty_sha256'][:16]}.nii.gz"
+        )
+        unc_asset = db.scalar(select(Asset).where(Asset.storage_key == u_key))
+        if not unc_asset:
+            storage.put(u_key, u_bytes)
+            written_keys.append(u_key)
+            unc_asset = Asset(
+                project_id=study.project_id,
+                study_id=study.id,
+                storage_key=u_key,
+                purpose="uncertainty",
+                sequence="DWI",
+                size_bytes=len(u_bytes),
+                sha256=result["uncertainty_sha256"],
+                status="validated",
+                geometry=result["uncertainty_geometry"],
+            )
+            db.add(unc_asset)
+            db.flush()
+
+        run = TrustMapRun(
             project_id=study.project_id,
             study_id=study.id,
-            storage_key=p_key,
-            purpose="probability",
-            sequence="DWI",
-            size_bytes=len(p_bytes),
-            sha256=result["probability_sha256"],
-            status="validated",
-            geometry=result["probability_geometry"],
+            name=payload.name,
+            method=payload.method,
+            model_version_ids=list(dict.fromkeys(used_model_ids)),
+            reference_mask_asset_id=ref_asset.id if ref_asset else None,
+            probability_asset_id=prob_asset.id,
+            uncertainty_asset_id=unc_asset.id,
+            temperature=result["temperature"],
+            calibration_metrics=calibration_metrics,
+            compartment_breakdown=result["compartment_breakdown"],
+            provenance={
+                "pipeline_version": "uncertainty-calibration-v1",
+                "inputs_count": len(input_assets),
+                "input_asset_purposes": sorted({a.purpose for a in input_assets}),
+                "surrogate_binary_input": surrogate_binary_input,
+                "self_calibrated_warning": self_calibrated,
+                "calibrated_against_reference": bool(ref_asset),
+                "disclaimer": (
+                    "Research Use Only. Surrogate boundary field synthesized from binary mask — not calibrated model probabilities."
+                    if surrogate_binary_input
+                    else "Research Use Only. Statistical uncertainty and penumbra estimation; not clinical diagnosis certainty."
+                ),
+            },
+            status="completed",
+            created_by=user.id,
         )
-        db.add(prob_asset)
+        db.add(run)
         db.flush()
 
-    u_key = (
-        f"projects/{study.project_id}/studies/{study.id}/trustmap/unc-"
-        f"{result['uncertainty_sha256'][:16]}.nii.gz"
-    )
-    unc_asset = db.scalar(select(Asset).where(Asset.storage_key == u_key))
-    if not unc_asset:
-        storage.put(u_key, u_bytes)
-        unc_asset = Asset(
-            project_id=study.project_id,
-            study_id=study.id,
-            storage_key=u_key,
-            purpose="uncertainty",
-            sequence="DWI",
-            size_bytes=len(u_bytes),
-            sha256=result["uncertainty_sha256"],
-            status="validated",
-            geometry=result["uncertainty_geometry"],
+        event(
+            db,
+            user,
+            study,
+            "trustmap.generated",
+            {
+                "run_id": run.id,
+                "method": payload.method,
+                "temperature": result["temperature"],
+                "ece": calibration_metrics.get("ece"),
+                "surrogate_binary_input": surrogate_binary_input,
+                "self_calibrated_warning": self_calibrated,
+                "core_volume_ml": result["compartment_breakdown"].get("core_volume_ml"),
+                "penumbra_volume_ml": result["compartment_breakdown"].get("penumbra_boundary_volume_ml"),
+            },
         )
-        db.add(unc_asset)
-        db.flush()
-
-    run = TrustMapRun(
-        project_id=study.project_id,
-        study_id=study.id,
-        name=payload.name,
-        method=payload.method,
-        model_version_ids=list(dict.fromkeys(used_model_ids)),
-        reference_mask_asset_id=ref_asset.id if ref_asset else None,
-        probability_asset_id=prob_asset.id,
-        uncertainty_asset_id=unc_asset.id,
-        temperature=result["temperature"],
-        calibration_metrics=result["calibration_metrics"],
-        compartment_breakdown=result["compartment_breakdown"],
-        provenance={
-            "pipeline_version": "uncertainty-calibration-v1",
-            "inputs_count": len(input_assets),
-            "calibrated_against_reference": bool(ref_asset),
-            "disclaimer": "Research Use Only. Statistical uncertainty and penumbra estimation; not clinical diagnosis certainty.",
-        },
-        status="completed",
-        created_by=user.id,
-    )
-    db.add(run)
-    db.flush()
-
-    event(
-        db,
-        user,
-        study,
-        "trustmap.generated",
-        {
-            "run_id": run.id,
-            "method": payload.method,
-            "temperature": result["temperature"],
-            "ece": result["calibration_metrics"].get("ece"),
-            "core_volume_ml": result["compartment_breakdown"].get("core_volume_ml"),
-            "penumbra_volume_ml": result["compartment_breakdown"].get("penumbra_boundary_volume_ml"),
-        },
-    )
-    db.commit()
+        db.commit()
+    except Exception:
+        db.rollback()
+        for key in written_keys:
+            storage.delete(key)
+        raise
     return serialize_trustmap_run(run, user, db)
 
 
@@ -1243,6 +1780,7 @@ class TemporalAnalysisInput(StrictModel):
     baseline_mask_asset_id: str
     followup_mask_asset_id: str
     time_interval_days: float | None = Field(default=None, ge=0.0, le=3650.0)
+    allow_world_resampling: bool = False
     name: str = Field(default="Longitudinal Lesion Evolution", min_length=1, max_length=160)
 
 
@@ -1314,78 +1852,93 @@ def create_temporal_analysis(
         raise HTTPException(422, "Follow-up mask must be a validated mask belonging to follow-up study")
 
     result, evo_map_bytes = compute_temporal_evolution(
-        t1_asset, t2_asset, time_interval_days=payload.time_interval_days
-    )
-
-    clean_name = payload.name.replace(" ", "_")
-    evo_storage_key = f"{t2_study.project_id}/{t2_study.id}/evolution/{clean_name}_{t2_study.id[:8]}.nii.gz"
-    storage.put(evo_storage_key, evo_map_bytes)
-
-    evo_asset = Asset(
-        project_id=t2_study.project_id,
-        study_id=t2_study.id,
-        storage_key=evo_storage_key,
-        purpose="evolution_map",
-        sequence="MULTI",
-        size_bytes=result["evolution_map_size_bytes"],
-        sha256=result["evolution_map_sha256"],
-        status="validated",
-        geometry=result["evolution_map_geometry"],
-    )
-    db.add(evo_asset)
-    db.flush()
-
-    analysis = TemporalAnalysis(
-        project_id=t1_study.project_id,
-        subject_id=t1_study.subject_id,
-        baseline_study_id=t1_study.id,
-        followup_study_id=t2_study.id,
-        baseline_mask_asset_id=t1_asset.id,
-        followup_mask_asset_id=t2_asset.id,
-        evolution_map_asset_id=evo_asset.id,
-        name=payload.name,
+        t1_asset,
+        t2_asset,
         time_interval_days=payload.time_interval_days,
-        metrics=result["metrics"],
-        provenance={
-            "pipeline_version": "temporal-evolution-v1",
-            "baseline_study_code": t1_study.study_code,
-            "followup_study_code": t2_study.study_code,
-            "subject_code": t1_study.subject_code,
-            "disclaimer": "Research Use Only. Volumetric dynamics reflect morphological differences (infarct fate and cerebral edema dynamics); not clinical prognosis.",
-        },
-        status="completed",
-        created_by=user.id,
+        allow_world_resampling=payload.allow_world_resampling,
     )
-    db.add(analysis)
-    db.flush()
 
-    event(
-        db,
-        user,
-        t1_study,
-        "temporal.evolution_analyzed",
-        {
-            "analysis_id": analysis.id,
-            "role": "baseline",
-            "paired_study_code": t2_study.study_code,
-            "volume_change_ml": result["metrics"]["volume_change_ml"],
-            "trajectory": result["metrics"]["evolution_trajectory"],
-        },
+    # Content-addressed storage key avoids path injection and filename collisions on repeated runs.
+    evo_storage_key = (
+        f"projects/{t2_study.project_id}/studies/{t2_study.id}/evolution/"
+        f"evo-{result['evolution_map_sha256'][:16]}.nii.gz"
     )
-    event(
-        db,
-        user,
-        t2_study,
-        "temporal.evolution_analyzed",
-        {
-            "analysis_id": analysis.id,
-            "role": "followup",
-            "paired_study_code": t1_study.study_code,
-            "volume_change_ml": result["metrics"]["volume_change_ml"],
-            "trajectory": result["metrics"]["evolution_trajectory"],
-        },
-    )
-    db.commit()
+    wrote_evo = False
+    try:
+        evo_asset = db.scalar(select(Asset).where(Asset.storage_key == evo_storage_key))
+        if not evo_asset:
+            storage.put(evo_storage_key, evo_map_bytes)
+            wrote_evo = True
+            evo_asset = Asset(
+                project_id=t2_study.project_id,
+                study_id=t2_study.id,
+                storage_key=evo_storage_key,
+                purpose="evolution_map",
+                sequence="MULTI",
+                size_bytes=result["evolution_map_size_bytes"],
+                sha256=result["evolution_map_sha256"],
+                status="validated",
+                geometry=result["evolution_map_geometry"],
+            )
+            db.add(evo_asset)
+            db.flush()
+
+        analysis = TemporalAnalysis(
+            project_id=t1_study.project_id,
+            subject_id=t1_study.subject_id,
+            baseline_study_id=t1_study.id,
+            followup_study_id=t2_study.id,
+            baseline_mask_asset_id=t1_asset.id,
+            followup_mask_asset_id=t2_asset.id,
+            evolution_map_asset_id=evo_asset.id,
+            name=payload.name,
+            time_interval_days=payload.time_interval_days,
+            metrics=result["metrics"],
+            provenance={
+                "pipeline_version": "temporal-evolution-v1",
+                "baseline_study_code": t1_study.study_code,
+                "followup_study_code": t2_study.study_code,
+                "subject_code": t1_study.subject_code,
+                "disclaimer": "Research Use Only. Volumetric dynamics reflect morphological differences (infarct fate and cerebral edema dynamics); not clinical prognosis.",
+            },
+            status="completed",
+            created_by=user.id,
+        )
+        db.add(analysis)
+        db.flush()
+
+        event(
+            db,
+            user,
+            t1_study,
+            "temporal.evolution_analyzed",
+            {
+                "analysis_id": analysis.id,
+                "role": "baseline",
+                "paired_study_code": t2_study.study_code,
+                "volume_change_ml": result["metrics"]["volume_change_ml"],
+                "trajectory": result["metrics"]["evolution_trajectory"],
+            },
+        )
+        event(
+            db,
+            user,
+            t2_study,
+            "temporal.evolution_analyzed",
+            {
+                "analysis_id": analysis.id,
+                "role": "followup",
+                "paired_study_code": t1_study.study_code,
+                "volume_change_ml": result["metrics"]["volume_change_ml"],
+                "trajectory": result["metrics"]["evolution_trajectory"],
+            },
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        if wrote_evo:
+            storage.delete(evo_storage_key)
+        raise
     return serialize_temporal_analysis(analysis, user, db)
 
 

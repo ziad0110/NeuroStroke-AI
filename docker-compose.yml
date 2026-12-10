@@ -16,6 +16,8 @@ x-api: &api
     REDIS_URL: redis://redis:6379/0
     JOB_BACKEND: celery
     DEMO_MODE: ${DEMO_MODE:-false}
+    MODEL_SERVICE_URL: ${MODEL_SERVICE_URL:-}
+    MODEL_SERVICE_TOKEN: ${MODEL_SERVICE_TOKEN:-}
   restart: unless-stopped
 services:
   postgres:
@@ -84,6 +86,24 @@ services:
     ports: ['127.0.0.1:3000:3000']
     depends_on:
       api: {condition: service_healthy}
+    restart: unless-stopped
+  model-service:
+    profiles: [ai]
+    build:
+      context: .
+      dockerfile: infra/docker/model-service.Dockerfile
+    ports: ['127.0.0.1:8100:8100']
+    environment:
+      MODEL_WEIGHTS_PATH: /models/isles2022_resunet3d.pt
+      MODEL_SERVICE_TOKEN: ${MODEL_SERVICE_TOKEN:-}
+      MODEL_MC_PASSES: ${MODEL_MC_PASSES:-4}
+    volumes:
+      - ./data/models:/models:ro
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 volumes:
   postgres-data:

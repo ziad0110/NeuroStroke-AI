@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 async function demo(page: Page) {
@@ -56,7 +57,7 @@ test('generate and inspect a physical MRI challenge variant with degradation met
   await page.getByRole('button', { name: 'Axial', exact: true }).click();
   await page.getByRole('button', { name: 'Multiplanar', exact: true }).click();
 
-  // Verify export button is functional
+  // Verify export button is functional and strips signed URLs
   const downloadPromise = page.waitForEvent('download');
   await page
     .getByRole('button', { name: 'Export challenge record (JSON)', exact: true })
@@ -64,6 +65,18 @@ test('generate and inspect a physical MRI challenge variant with degradation met
     .click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toContain('.json');
+  const downloadedPath = await download.path();
+  expect(downloadedPath).toBeTruthy();
+  const exportedJson = await readFile(downloadedPath!, 'utf-8');
+  expect(exportedJson).not.toContain('access=');
+
+  // Evaluate model robustness directly on the perturbed volume
+  const evalRobustnessBtn = page.getByTestId('evaluate-challenge-robustness-btn');
+  await expect(evalRobustnessBtn).toBeEnabled();
+  await evalRobustnessBtn.click();
+  await expect(
+    page.getByTestId('challenge-robustness-card').getByText('Synthetic fixture', { exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
 
   // Verify saved in history list
   await expect(page.locator('.research-list-item').first()).toContainText('DWI');

@@ -6,6 +6,7 @@ import { useResource } from '@/lib/use-resource';
 import { type Account } from '@/lib/api';
 import { Loading, ErrorState, PageHeading } from '@/components/ui';
 import { StudyLibrary } from '@/components/studies';
+import { FeatureHelp } from '@/components/feature-help';
 export default function Studies() {
   const { t } = useLocale();
   const { data, error, loading, reload } = useResource<Account>('/me');
@@ -22,6 +23,7 @@ export default function Studies() {
           </Link>
         }
       />
+      <FeatureHelp feature="studies" />
       {loading ? (
         <Loading />
       ) : error ? (

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Providers } from '@/lib/i18n';
 import { Shell } from '@/components/shell';
 import { ProjectProvider } from '@/lib/project-context';
+import { ExperienceProvider } from '@/lib/experience-context';
 import './globals.css';
 export const metadata: Metadata = {
   title: 'NeuroStroke AI — Evidence Studio',
@@ -15,9 +16,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           Skip to content
         </a>
         <Providers>
-          <ProjectProvider>
-            <Shell>{children}</Shell>
-          </ProjectProvider>
+          <ExperienceProvider>
+            <ProjectProvider>
+              <Shell>{children}</Shell>
+            </ProjectProvider>
+          </ExperienceProvider>
         </Providers>
       </body>
     </html>

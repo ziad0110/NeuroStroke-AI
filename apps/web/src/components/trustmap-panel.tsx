@@ -133,6 +133,22 @@ export function TrustMapPanel({
         </div>
       </div>
 
+      {/* Surrogate Binary Input Transparency Banner */}
+      {Boolean(activeRun?.provenance?.surrogate_binary_input) && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200"
+          data-testid="trustmap-surrogate-warning"
+        >
+          <div className="flex items-center gap-2 font-medium">
+            <AlertTriangle size={15} />
+            <span>
+              Surrogate boundary field synthesized from a binary mask — no raw model probability map
+              was provided. Metrics shown do not establish model calibration.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Manifest TrustMap Status / Notice */}
       {(!manifest.prediction || !manifest.trustmap.available) && (
         <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">

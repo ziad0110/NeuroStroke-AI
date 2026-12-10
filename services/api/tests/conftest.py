@@ -12,6 +12,8 @@ os.environ["STORAGE_ROOT"] = str(Path(test_root.name) / "assets")
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["JOB_BACKEND"] = "thread"
 os.environ["DEMO_MODE"] = "true"
+os.environ["MODEL_SERVICE_URL"] = ""
+os.environ["MODEL_SERVICE_TOKEN"] = ""
 os.environ["SECRET_KEY"] = "test-only-signing-key-never-used-outside-tests"
 
 from alembic import command

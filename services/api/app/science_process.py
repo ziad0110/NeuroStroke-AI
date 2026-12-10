@@ -244,6 +244,7 @@ def main():
                 else {}
             )
             time_days = params.get("time_interval_days")
+            allow_world_resampling = bool(params.get("allow_world_resampling", False))
 
             evo_map, metrics = compute_temporal_evolution(
                 first.get_fdata(),
@@ -251,6 +252,7 @@ def main():
                 first.affine,
                 second.affine,
                 time_interval_days=time_days,
+                allow_world_resampling=allow_world_resampling,
             )
 
             clean_map = nib.Nifti1Image(evo_map.astype(np.uint8), first.affine)
@@ -272,6 +274,9 @@ def main():
         (folder / "result.json").write_text(json.dumps(result, allow_nan=False), encoding="utf-8")
         print(json.dumps({"ok": True}))
         return 0
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)[:240]}))
+        return 1
     except Exception:
         import traceback
 

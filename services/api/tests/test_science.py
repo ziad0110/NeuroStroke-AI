@@ -5,7 +5,14 @@ import pytest
 from app.db import SessionLocal
 from app.imaging import gzip_image, synthetic_fixture
 from app.models import Membership, User
-from app.scientific import agreement, map_mask_to_native, preprocess_volume, shape_profile
+from app.scientific import (
+    agreement,
+    compute_temporal_evolution,
+    map_mask_to_native,
+    preprocess_volume,
+    shape_profile,
+    simulate_challenge,
+)
 from app.security import token
 from test_integration_contract import wait_job
 
@@ -442,9 +449,12 @@ def test_trustmap_uncertainty_and_calibration(signed):
     assert cal_res.status_code == 201, cal_res.text
     cal_data = cal_res.json()
     assert cal_data["temperature"] > 0
+    assert cal_data["provenance"]["surrogate_binary_input"] is True
     metrics = cal_data["calibration_metrics"]
     assert metrics["ece"] is not None
     assert metrics["brier_score"] is not None
+    assert metrics["surrogate_binary_input"] is True
+    assert metrics["is_calibrated"] is False
     assert len(metrics["reliability_diagram"]) == 10
 
     # 4. List study trustmap runs
@@ -539,3 +549,194 @@ def test_temporal_lesion_evolution(signed):
     get_res = signed.get(f"/api/v1/temporal-analyses/{analysis['id']}")
     assert get_res.status_code == 200
     assert get_res.json()["id"] == analysis["id"]
+
+    # 7. Repeated analyses with unsafe characters or identical default name must not collide
+    repeat_res = signed.post(
+        "/api/v1/temporal-analyses",
+        json={
+            "name": "../../Follow-up: 48h / Repeat?",
+            "baseline_study_id": t1_study["id"],
+            "followup_study_id": t2_study["id"],
+            "baseline_mask_asset_id": m1_id,
+            "followup_mask_asset_id": m2_id,
+            "time_interval_days": 2.0,
+        },
+    )
+    assert repeat_res.status_code == 201, repeat_res.text
+    assert repeat_res.json()["evolution_map_asset_id"] == analysis["evolution_map_asset_id"]
+
+
+def test_kspace_ghosting_geometry_alignment_and_empty_temporal_policy():
+    # 1. Verify authentic k-space FFT motion ghosting
+    vol = np.zeros((24, 24, 12), dtype=np.float32)
+    vol[6:18, 6:18, 3:9] = 100.0
+    aff = np.diag([2.0, 2.0, 4.0, 1.0])
+    ghosted, metrics = simulate_challenge(
+        vol, aff, "motion_ghosting", {"ghost_intensity": 0.25, "ghost_count": 2}, seed=11
+    )
+    assert metrics["physics_domain"] == "kspace_fft"
+    assert np.isfinite(ghosted).all() and ghosted.min() >= 0.0
+    assert metrics["mae"] > 0.0 and metrics["correlation"] < 1.0
+
+    # 2. Verify cell-centered resampling origin alignment & roundtrip mask centroid
+    norm, prep_aff, brain_mask, inv_meta, _ = preprocess_volume(
+        vol,
+        aff,
+        {"resample": True, "target_spacing": [1.0, 1.0, 2.0], "skull_strip": True, "intensity_norm": "none"},
+    )
+    assert inv_meta["resampling_grid_mode"] == "cell_centered"
+    assert inv_meta["inverse_transform_verified"] is True
+    # Origin must shift by 0.5 * (1/z - 1) * spacing so FOV boundaries align exactly
+    assert not np.allclose(prep_aff[:3, 3], aff[:3, 3])
+    assert brain_mask is not None
+    recovered = map_mask_to_native(brain_mask, inv_meta)
+    orig_box = (vol > 50.0).astype(np.uint8)
+    agree = agreement(recovered, orig_box, aff)
+    assert agree["dice"] == pytest.approx(1.0)
+    # World-space centroids of native box and recovered box must coincide with zero half-voxel drift
+    orig_profile = shape_profile(orig_box, aff)
+    rec_profile = shape_profile(recovered, aff)
+    assert rec_profile["components"][0]["centroid_world_mm"] == pytest.approx(
+        orig_profile["components"][0]["centroid_world_mm"], abs=1e-4
+    )
+
+    # 3. Verify empty temporal policy consistency and world-space resampling
+    empty = np.zeros((10, 10, 10), dtype=np.uint8)
+    _, empty_metrics = compute_temporal_evolution(empty, empty, np.eye(4), np.eye(4))
+    assert empty_metrics["dice_overlap"] is None
+    assert empty_metrics["jaccard_overlap"] is None
+
+    t1_mask = np.zeros((16, 16, 8), dtype=np.uint8)
+    t1_mask[4:12, 4:12, 2:6] = 1
+    t2_mask = np.zeros((32, 32, 16), dtype=np.uint8)
+    t2_mask[8:24, 8:24, 4:12] = 1
+    aff_t1 = np.diag([2.0, 2.0, 2.0, 1.0])
+    aff_t2 = np.diag([1.0, 1.0, 1.0, 1.0])
+    aff_t2[:3, 3] = [-0.5, -0.5, -0.5]
+    with pytest.raises(ValueError):
+        compute_temporal_evolution(t1_mask, t2_mask, aff_t1, aff_t2, allow_world_resampling=False)
+    _, resampled_metrics = compute_temporal_evolution(
+        t1_mask, t2_mask, aff_t1, aff_t2, allow_world_resampling=True
+    )
+    assert resampled_metrics["resampled_to_baseline_grid"] is True
+    assert resampled_metrics["dice_overlap"] == pytest.approx(1.0)
+
+
+def test_challenge_robustness_and_async_experiments(signed):
+    import time
+
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
+    project = study["project_id"]
+    models = signed.get("/api/v1/models").json()
+    fixture_model = next(m for m in models if m["adapter"] == "fixture")
+    mock_model = next(m for m in models if m["adapter"] == "mock")
+
+    # Create a challenge variant
+    ch = signed.post(
+        "/api/v1/challenges",
+        json={
+            "study_id": study["id"],
+            "sequence": "DWI",
+            "recipe": "motion_ghosting",
+            "parameters": {"ghost_intensity": 0.2, "ghost_count": 2},
+            "seed": 77,
+        },
+    ).json()
+    assert ch["parameters"]["physics_domain"] == "kspace_fft"
+
+    # Mock adapter must be rejected for robustness evaluation
+    mock_eval = signed.post(
+        f"/api/v1/challenges/{ch['id']}/evaluate",
+        json={"model_version_id": mock_model["id"]},
+    )
+    assert mock_eval.status_code == 422
+
+    # Fixture adapter succeeds with explicit synthetic disclaimer
+    rob_res = signed.post(
+        f"/api/v1/challenges/{ch['id']}/evaluate",
+        json={"model_version_id": fixture_model["id"]},
+    )
+    assert rob_res.status_code == 201, rob_res.text
+    rob = rob_res.json()["robustness"]
+    assert rob["is_synthetic_adapter"] is True
+    assert rob["perturbed_mask_asset_id"] is not None
+    assert rob["perturbed_vs_reference"]["dice"] == pytest.approx(1.0)
+
+    # Async batch experiment run reaches completion cleanly
+    source = signed.post(
+        "/api/v1/data-sources",
+        json={
+            "project_id": project,
+            "name": "Async Benchmark Source",
+            "license_text": "Synthetic test license",
+            "permission_confirmed": True,
+        },
+    ).json()
+    dataset = signed.post(
+        "/api/v1/datasets",
+        json={
+            "project_id": project,
+            "name": "Async Benchmark Dataset",
+            "source_id": source["id"],
+            "required_sequences": ["DWI"],
+        },
+    ).json()
+    signed.post(f"/api/v1/datasets/{dataset['id']}/cases", json={"study_id": study["id"], "split": "val"})
+    snapshot = signed.post(f"/api/v1/datasets/{dataset['id']}/snapshots").json()
+    exp = signed.post(
+        "/api/v1/experiments",
+        json={"name": "Async Batch Eval", "snapshot_id": snapshot["id"]},
+    ).json()
+
+    run_start = signed.post(
+        f"/api/v1/experiments/{exp['id']}/runs",
+        json={"model_version_id": fixture_model["id"], "split": "val", "async_mode": True},
+    )
+    assert run_start.status_code == 201, run_start.text
+    run_id = run_start.json()["id"]
+    final_run = run_start.json()
+    for _ in range(40):
+        if final_run["status"] in {"completed", "failed"}:
+            break
+        time.sleep(0.2)
+        final_run = signed.get(f"/api/v1/experiment-runs/{run_id}").json()
+    assert final_run["status"] == "completed"
+    assert final_run["provenance"]["execution_mode"] == "async"
+    assert final_run["provenance"]["synthetic_self_reference_check"] is True
+    assert final_run["aggregated_metrics"]["dice"]["mean"] == pytest.approx(1.0)
+
+
+def test_neuro_symbolic_ontology_and_rre90(signed):
+    study = next(
+        s
+        for s in signed.get("/api/v1/study-library", params={"q": "SYN-001"}).json()["items"]
+        if s["is_demo"]
+    )
+    # Read-only GET endpoint works without mutations
+    base = signed.get(f"/api/v1/studies/{study['id']}/neuro-symbolic")
+    assert base.status_code == 200, base.text
+    bdata = base.json()
+    assert bdata["research_use_only"] is True
+    assert bdata["exact_date_prediction_possible"] is False
+    assert any(c["ontology"] == "SNOMED-CT" for c in bdata["ontology_concepts"])
+    assert any(r["rule_id"] == "NS-ATL-00" for r in bdata["symbolic_rules"])
+    assert bdata["rre90"]["risk_tier"] == "low"
+
+    # Clinical factors raise RRE-90 score deterministically into high risk stratum
+    high = signed.post(
+        f"/api/v1/studies/{study['id']}/neuro-symbolic",
+        json={
+            "recent_tia_or_stroke_1m": True,
+            "stroke_etiology": "large_artery_atherosclerosis",
+            "multiple_vascular_circulations": True,
+            "infarcts_different_ages": True,
+        },
+    )
+    assert high.status_code == 200, high.text
+    hdata = high.json()
+    assert hdata["rre90"]["score"] >= 5
+    assert hdata["rre90"]["risk_tier"] == "high"

@@ -10,6 +10,7 @@ import { downloadJson, type Dataset, type DatasetDetail } from '@/lib/research-a
 import { Badge, ErrorState, Loading } from './ui';
 import { StudyPicker } from './study-picker';
 import { TemporalWorkbench } from './temporal-workbench';
+import { TermHelp, FeatureHelp } from './feature-help';
 const ComparisonViewer = dynamic(() => import('./comparison-viewer'), { ssr: false });
 type Mask = {
   id: string;
@@ -67,7 +68,14 @@ function MetricTable({ value }: { value: Metrics }) {
           <tbody>
             {rows.map(([name, number]) => (
               <tr key={name}>
-                <th>{name}</th>
+                <th>
+                  {name}
+                  {name === 'Dice' || name === 'IoU' ? (
+                    <TermHelp term="dice" />
+                  ) : name === 'HD95 (mm)' ? (
+                    <TermHelp term="hd95" />
+                  ) : null}
+                </th>
                 <td className="mono">{number === null ? '—' : number.toFixed(4)}</td>
               </tr>
             ))}
@@ -122,7 +130,10 @@ export function ScienceWorkbench({
         </div>
       )}
       {subTab === 'temporal' && kind === 'comparisons' ? (
-        <TemporalWorkbench account={account} />
+        <>
+          <FeatureHelp feature="temporal" />
+          <TemporalWorkbench account={account} />
+        </>
       ) : (
         <Workbench
           key={`${kind}:${projectId}`}
