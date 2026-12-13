@@ -109,6 +109,7 @@ foreach ($job in $jobs) {
             kernel_type         = 'notebook'
             is_private          = $true
             enable_gpu          = $true
+            machine_shape       = 'NvidiaTeslaT4'
             enable_tpu          = $false
             enable_internet     = $true
             dataset_sources     = @($job.DatasetSources)
@@ -120,7 +121,7 @@ foreach ($job in $jobs) {
         $metaJson = $meta | ConvertTo-Json -Depth 5
         [System.IO.File]::WriteAllText($metaPath, $metaJson, $utf8NoBom)
 
-        Invoke-Kaggle -ArgsList @('kernels', 'push', '-p', $stageDir)
+        Invoke-Kaggle -ArgsList @('kernels', 'push', '-p', $stageDir, '--accelerator', 'NvidiaTeslaT4')
         Write-Host "Submitted! Live notebook URL: https://www.kaggle.com/code/$kernelId"
     }
     elseif ($Action -eq 'status') {

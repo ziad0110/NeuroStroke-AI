@@ -325,6 +325,12 @@ with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslev
 
 print(f"\\nREADY TO DOWNLOAD: {zip_out} ({zip_out.stat().st_size / 1024**2:.2f} MB, {len(include_files)} files)")
 print("Next on your PC: run scripts/import-kaggle-results.ps1 -BhsdZip <path-to-zip>")
+try:
+    from google.colab import files as colab_files
+    print("Google Colab detected -> triggering automatic browser download of results zip...")
+    colab_files.download(str(zip_out))
+except Exception:
+    pass
 """
         ),
     ]
@@ -367,7 +373,7 @@ def build_isles_hybrid3d_research_notebook() -> Path:
         code_cell(
             """
 # 1) تثبيت الحزم والتحقق الصارم من وجود بطاقة GPU
-!pip -q install nibabel scipy matplotlib
+!pip -q install nibabel scipy matplotlib kagglehub
 import os, json, time, random, hashlib, sys
 from datetime import datetime, timezone
 import numpy as np
@@ -471,8 +477,20 @@ def locate_isles_root() -> Path:
                 for deriv in target.rglob("derivatives"):
                     if deriv.is_dir():
                         return deriv.parent
+    # Fallback: auto-download directly on Google Colab via kagglehub (public dataset, zero manual upload!)
+    try:
+        import kagglehub
+        print("ISLES-2022 not in /kaggle/input -> downloading automatically via kagglehub (orvile/isles-2022-brain-stoke-dataset)...")
+        dl_dir = Path(kagglehub.dataset_download("orvile/isles-2022-brain-stoke-dataset"))
+        for deriv in dl_dir.rglob("derivatives"):
+            if deriv.is_dir() and any(deriv.glob("sub-strokecase*")):
+                return deriv.parent
+    except Exception as exc:
+        print(f"kagglehub auto-download note: {exc}")
+
     raise FileNotFoundError(
-        "ISLES-2022 dataset not found! In Kaggle right sidebar click '+ Add Input' -> add 'orvile/isles-2022-brain-stoke-dataset'."
+        "ISLES-2022 dataset not found! On Kaggle click '+ Add Input' -> 'orvile/isles-2022-brain-stoke-dataset'. "
+        "On Colab ensure internet is on (or set os.environ['KAGGLE_API_TOKEN'] if needed)."
     )
 
 ISLES_ROOT = locate_isles_root()
@@ -935,6 +953,12 @@ with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslev
 
 print(f"\\nREADY TO DOWNLOAD: {zip_out} ({zip_out.stat().st_size / 1024**2:.2f} MB, {len(files)} files)")
 print("Next on your PC: run scripts/import-kaggle-results.ps1 -IslesZip <path-to-zip>")
+try:
+    from google.colab import files as colab_files
+    print("Google Colab detected -> triggering automatic browser download of results zip...")
+    colab_files.download(str(zip_out))
+except Exception:
+    pass
 """
         ),
     ]
