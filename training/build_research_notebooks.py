@@ -1,31 +1,12 @@
-"""Generate self-contained Plan A + Research Track C Kaggle / Colab GPU Notebooks.
+"""Generate self-contained Plan A + Research Track C Kaggle / Google Colab GPU Notebooks.
 
-Outputs:
-1. `training/bhsd/Train_BHSD_Hybrid_CNN_ViT_Research_Kaggle.ipynb`
-   - Requires GPU accelerator (Kaggle P100/T4 16 GB VRAM or Colab GPU).
-   - Zero manual upload: auto-detects `/kaggle/input` or downloads BHSD `label_192.zip`
-     directly from HuggingFace `Wendy-Fly/BHSD` (with streaming HTTP fallback).
-   - Embeds locked `bhsd_split_v1.json` (zero patient-prefix leakage), `single_class_slices.csv`,
-     `hybrid_ct.py`, `research_stats.py`, and `train_bhsd_hybrid.py`.
-   - Runs in one GPU session (~35-45 min on Kaggle P100/T4):
-     (A) 4-Model Ablation (`cnn_only`, `vit_only`, `hybrid_concat`, `hybrid_moe_guided`) with
-         `ConvNeXt-Tiny + Swin-Tiny`, Exact McNemar & Paired Wilcoxon tests, Bootstrap 95% CI,
-         Temperature Scaling T*, Multi-Branch Grad-CAM, and 3 publication PNG figures.
-     (B) Multi-Label Full Flagship (`hybrid_moe_guided` on all 6,268 slices: Normal + Single + Multi ICH).
-     (C) 5-Fold Stratified Cross-Validation (`cv5` Research Track C Mean +/- SD across all 188 volumes).
-   - Saves verified FP16 checkpoints + exact `.model_card.json` + bundles everything into
-     `neurostroke_bhsd_gpu_results.zip` for 1-click import via `scripts/import-kaggle-results.ps1`.
-
-2. `training/isles2022/Train_ISLES2022_Hybrid3D_Research_Kaggle.ipynb`
-   - Requires GPU accelerator (Kaggle P100/T4 16 GB VRAM) + Kaggle input `orvile/isles-2022-brain-stoke-dataset`.
-   - Embeds upgraded `arch.py` (`HybridResUNet3DViT` + `ResUNet3D`), `preprocess.py`, `split_v1.json`,
-     `research_stats.py`, and `compare_models_wilcoxon.py`.
-   - Trains `HybridResUNet3DViT` (and optional `ResUNet3D` baseline for paired ablation) for 100 epochs
-     with AMP FP16, Deep Supervision, Focal-Tversky/Dice/BCE, and Temperature Scaling T*.
-   - Evaluates on all 50 untouched held-out test patients (`Dice`, `IoU`, `Lesion-wise F1`, `HD95 mm`,
-     `|DeltaV| mL`, `Brier Score`) + Paired Wilcoxon Signed-Rank Test + publication comparison figure.
-   - Exports exact canonical Contract v1.0 files (`isles2022_hybrid_resunet3d_vit.pt`, `.model_card.json`,
-     `_test_eval.json`) and bundles everything into `neurostroke_isles_gpu_results.zip`.
+Key Reliability Guarantees:
+- Strict GPU assertion (prevents accidental CPU training).
+- Live line-by-line streamed epoch/metric logs (`subprocess.Popen`).
+- Per-phase isolated cells with **immediate FP16 verification + zip packaging + auto-download**
+  after EVERY stage so completed GPU models are NEVER lost even if a later stage disconnects!
+- Zero manual upload on both Kaggle & Google Colab (`Wendy-Fly/BHSD` from HuggingFace and
+  `orvile/isles-2022-brain-stoke-dataset` via `/kaggle/input` or `kagglehub`).
 """
 
 from __future__ import annotations
@@ -81,39 +62,29 @@ def build_bhsd_hybrid_research_notebook() -> Path:
     cells = [
         md_cell(
             """
-# NeuroStroke AI (بصيرة) — التدريب الكامل على GPU (Kaggle 16 GB): النموذج الهجين `CNN + ViT (MoE)` + `Grad-CAM` الموجّه (`BHSD`)
+# NeuroStroke AI (بصيرة) — التدريب الكامل على GPU (Google Colab T4 / Kaggle P100): النموذج الهجين `CNN + ViT (MoE)` + `Grad-CAM` الموجّه (`BHSD`)
 
-هذا الدفتر مخصص للتدريب الكامل على **بطاقة الرسوميات Kaggle GPU (`P100` أو `T4` — 16 GB VRAM مجاني)** دون الحاجة لرفع أي بيانات من جهازك!
+هذا الدفتر مصمم للتشغيل الآمن والسريع على **Google Colab (`T4 GPU — 15 GB`)** أو **Kaggle GPU (`P100/T4 — 16 GB`)** بدون رفع أي بيانات، مع **حفظ وتنزيل فوري بعد كل مرحلة** حتى لا يضيع أي نموذج مدرّب أبدًا!
 
-### إعدادات Kaggle المطلوبة قبل الضغط على `Save & Run All` (ثانيتان فقط):
-1. من القائمة اليمنى في Kaggle (**Session options**):
-   - **Accelerator:** اختر **`GPU P100`** (أو `GPU T4 x2`).
-   - **Internet:** فعّل **`On`** (لتحميل بيانات `Wendy-Fly/BHSD` وأوزان `ConvNeXt-Tiny` و`Swin-Tiny` تلقائيًا داخل خادم Kaggle).
-2. لا تحتاج لرفع أي ملف — الدفتر يحمّل البيانات، يدرب جميع النماذج، يجري الاختبارات الإحصائية، ويضغط النتيجة في ملف واحد جاهز للتحميل:
-   **`neurostroke_bhsd_gpu_results.zip`**!
-
-### ماذا ينجز هذا الدفتر في جلسة GPU واحدة (~35–45 دقيقة)؟
-1. **المقارنة الاستبعادية الكاملة (`RUN_SINGLE_CLASS_ABLATION=True`):** تدريب ومقارنة النماذج الأربعة على التقسيم المجمّد `bhsd_split_v1.json` (صفر تسرب مرضى):
-   - `cnn_only` (`ConvNeXt-Tiny`)
-   - `vit_only` (`Swin-Tiny`)
-   - `hybrid_concat` (`CNN + ViT -> (+) -> FC` — نموذج المشرف الأساسي)
-   - `hybrid_moe_guided` (**النموذج المقترح:** دمج MoE موزون بالثقة والإنتروبيا + قياس تباين الوكلاء JS + توجيه القناع البكسلي + `Multi-Branch Grad-CAM`)
-   - مع اختبارات الدلالة (**Exact McNemar** + **Paired Wilcoxon** + **Bootstrap 95% CI** + **Temperature Scaling $T^*$**) و3 رسومات بحثية عالية الدقة.
-2. **النموذج الشامل متعدد التصنيفات (`RUN_MULTILABEL_FLAGSHIP=True`):** تدريب `hybrid_moe_guided` على جميع شرائح BHSD (**6,268 شريحة**: سليم + نزف مفرد + نزف متعدد) ليعمل مباشرة في منصة الويب (`model-service`).
-3. **التحقق المتقاطع 5-Fold (`RUN_CV5_RESEARCH=True`):** لحساب **المتوسط ± الانحراف المعياري** عبر جميع الـ 188 مريضًا للمسار البحثي C.
-4. **تصدير FP16 مدمج ومفحوص:** يحفظ جميع الأوزان بصيغة FP16 مع بصمات SHA-256 دقيقة في ملف واحد `neurostroke_bhsd_gpu_results.zip`.
+### المراحل المنفصلة (كل مرحلة تُحفظ وتُنزَّل فورًا عند انتهائها):
+1. **الخلية 5 — المرحلة A (~28 دقيقة على T4):** المقارنة الاستبعادية الكاملة للنماذج الـ4 (`ConvNeXt-Tiny`, `Swin-Tiny`, `Hybrid Concat`, `Hybrid MoE + Mask-Guided`) على `single_class` + اختبارات `McNemar/Wilcoxon` + 3 رسومات بحثية ← يُنزّل فورًا **`neurostroke_bhsd_ablation_gpu.zip`**.
+2. **الخلية 6 — المرحلة B (~12 دقيقة على T4):** النموذج الرائد الشامل متعدد التصنيفات (`multilabel_full` على جميع الـ6,268 شريحة: سليم + مفرد + متعدد) ← يُنزّل فورًا **`neurostroke_bhsd_multilabel_gpu.zip`**.
+3. **الخلية 7 — المرحلة C (~25 دقيقة على T4):** التحقق المتقاطع الخماسي **`5-Fold CV`** للمسار البحثي C (Mean ± SD عبر الـ188 مريضًا) ← يُنزّل فورًا **`neurostroke_bhsd_cv5_gpu.zip`** والحزمة المجمّعة الكاملة **`neurostroke_bhsd_gpu_results.zip`**.
 
 > **Research Use Only — Not for Clinical Diagnosis or Treatment Decisions.**
 """
         ),
         code_cell(
             """
-# 1) تثبيت الحزم والتحقق الصارم من وجود بطاقة GPU (نمنع التدريب على CPU)
+# 1) تثبيت الحزم والتحقق الصارم من بطاقة GPU
 !pip -q install timm nibabel scikit-learn matplotlib huggingface_hub requests
-import os, torch
+import gc, hashlib, json, os, subprocess, sys, time, zipfile
+from pathlib import Path
+import torch
+
 print("PyTorch:", torch.__version__, "| CUDA available:", torch.cuda.is_available())
 assert torch.cuda.is_available(), (
-    "CUDA GPU is NOT enabled! In Kaggle right sidebar -> Session options -> Accelerator -> select GPU P100 or GPU T4."
+    "CUDA GPU is NOT enabled! On Colab: Runtime -> Change runtime type -> T4 GPU. On Kaggle: Accelerator -> GPU."
 )
 gpu_name = torch.cuda.get_device_name(0)
 vram_gb = round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 1)
@@ -122,21 +93,22 @@ print(f"GPU Ready: {gpu_name} ({vram_gb} GB VRAM)")
         ),
         code_cell(
             """
-# 2) إعدادات التدريب الشامل (كل الخيارات الثلاثة مفعّلة افتراضيًا لجلسة Kaggle GPU واحدة ~35-45 دقيقة)
-RUN_SINGLE_CLASS_ABLATION = True   # مقارنة النماذج الـ4 (CNN vs ViT vs Hybrid Concat vs Hybrid MoE+Mask)
-RUN_MULTILABEL_FLAGSHIP = True     # تدريب النموذج الرائد على جميع الشرائح الـ6,268 (سليم + مفرد + متعدد)
-RUN_CV5_RESEARCH = True            # التحقق المتقاطع 5-Fold للمسار البحثي C (Mean ± SD عبر 188 مريضًا)
+# 2) إعدادات التدريب المحسّنة لبطاقة T4 / P100 (أداء عالٍ + سرعة ممتازة + حفظ فوري بعد كل مرحلة)
+RUN_SINGLE_CLASS_ABLATION = True   # المرحلة A: مقارنة النماذج الـ4 (~28 دقيقة)
+RUN_MULTILABEL_FLAGSHIP = True     # المرحلة B: النموذج الشامل 6,268 شريحة (~12 دقيقة)
+RUN_CV5_RESEARCH = True            # المرحلة C: التحقق الخماسي 5-Fold للمسار البحثي (~25 دقيقة)
 
-INPUT_MODE = "3window"             # "3window" (Brain+Subdural+Bone) | "25d_5ch" (سياق 2.5D عبر 3 شرائح)
-CNN_BACKBONE = "convnext_tiny"     # 28M CNN حديث متعدد المقاييس
-VIT_BACKBONE = "swin_tiny_patch4_window7_224"  # 28M Vision Transformer هرمي متوافق مكانيًا 7x7
-EPOCHS = 28                        # 25-30 epoch مثالية على P100/T4
-CV5_EPOCHS = 22                    # 22 epoch لكل Fold في التحقق الخماسي
+INPUT_MODE = "3window"
+CNN_BACKBONE = "convnext_tiny"
+VIT_BACKBONE = "swin_tiny_patch4_window7_224"
+ABLATION_EPOCHS = 22               # 22 epoch ممتازة مع أوزان ImageNet المدربة مسبقًا (~7 دقائق/نموذج على T4)
+MULTILABEL_EPOCHS = 20
+CV5_EPOCHS = 18
 BATCH_SIZE = 16
 LR = 3e-4
-MASK_LOSS_WEIGHT = 0.25            # توازن مثالي بين التصنيف وتوجيه القناع البكسلي لـ Grad-CAM
+MASK_LOSS_WEIGHT = 0.25
 EVAL_EVERY = 2
-SAVE_FP16 = True                   # حفظ الأوزان بصيغة FP16 لتقليص الحجم للنصف بنفس الدقة تمامًا
+SAVE_FP16 = True
 
 WORK_ROOT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
 OUT_DIR = os.path.join(WORK_ROOT, "neurostroke_bhsd_export")
@@ -147,9 +119,8 @@ print("Export directory:", OUT_DIR)
         ),
         code_cell(
             f"""
-# 3) فك ضغط شيفرة المشروع المطابقة 100% لخدمة model-service وتقسيم bhsd_split_v1.json المجمّد
+# 3) فك ضغط شيفرة المشروع وتقسيم bhsd_split_v1.json المجمّد + دوال التشغيل المباشر والتغليف
 import base64, gzip
-from pathlib import Path
 
 def _write_gz(path_str: str, b64_str: str):
     p = Path(path_str)
@@ -165,68 +136,10 @@ _write_gz("training/bhsd/research_stats.py", "{research_stats_b64}")
 _write_gz("training/bhsd/train_bhsd_hybrid.py", "{train_bhsd_b64}")
 _write_gz("training/bhsd/bhsd_split_v1.json", "{split_b64}")
 _write_gz("training/bhsd/single_class_slices.csv", "{csv_b64}")
-"""
-        ),
-        code_cell(
-            """
-# 4) الاكتشاف التلقائي لـ BHSD (أو تحميل label_192.zip تلقائيًا من HuggingFace داخل خادم Kaggle)
-import zipfile
-from pathlib import Path
 
-HF_DIRECT_URL = "https://huggingface.co/datasets/Wendy-Fly/BHSD/resolve/main/label_192.zip"
-
-def locate_or_download_bhsd_zip() -> Path:
-    for candidate in [
-        Path("/kaggle/input/bhsd-stroke/label_192.zip"),
-        Path("/kaggle/input/bhsd/label_192.zip"),
-        Path(WORK_ROOT) / "label_192.zip",
-        Path("./label_192.zip"),
-    ]:
-        if candidate.is_file() and zipfile.is_zipfile(candidate):
-            return candidate
-    if Path("/kaggle/input").exists():
-        for found in Path("/kaggle/input").rglob("label_192.zip"):
-            if found.is_file() and zipfile.is_zipfile(found):
-                return found
-
-    print("label_192.zip not in /kaggle/input -> downloading from HuggingFace Wendy-Fly/BHSD...")
-    try:
-        from huggingface_hub import hf_hub_download
-        local_zip = Path(hf_hub_download(repo_id="Wendy-Fly/BHSD", filename="label_192.zip", repo_type="dataset"))
-        if zipfile.is_zipfile(local_zip):
-            return local_zip
-    except Exception as exc:
-        print(f"hf_hub_download fallback triggered ({exc}); downloading via streaming HTTPS...")
-
-    import requests
-    dest = Path(WORK_ROOT) / "label_192.zip"
-    with requests.get(HF_DIRECT_URL, stream=True, timeout=120) as resp:
-        resp.raise_for_status()
-        total = int(resp.headers.get("content-length", 0))
-        done = 0
-        with open(dest, "wb") as fh:
-            for chunk in resp.iter_content(chunk_size=8 * 1024 * 1024):
-                if chunk:
-                    fh.write(chunk)
-                    done += len(chunk)
-                    if total and done % (128 * 1024 * 1024) < 8 * 1024 * 1024:
-                        print(f"  downloaded {done / 1024**2:.0f} / {total / 1024**2:.0f} MB")
-    assert zipfile.is_zipfile(dest), "Downloaded label_192.zip is corrupted!"
-    return dest
-
-ZIP_PATH = locate_or_download_bhsd_zip()
-print("Using verified BHSD archive:", ZIP_PATH, f"({ZIP_PATH.stat().st_size / 1024**3:.2f} GB)")
-"""
-        ),
-        code_cell(
-            """
-# 5) تشغيل التدريب الكامل على GPU (Ablation + Multi-Label Flagship + 5-Fold CV)
-import os, subprocess, sys, time
-
-env = os.environ.copy()
-env["PYTHONUNBUFFERED"] = "1"
-
-def run_bhsd_stage(label: str, extra_args: list[str]):
+def run_bhsd_stage_streamed(label: str, extra_args: list[str]):
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
     cmd = [
         sys.executable, "-u", "training/bhsd/train_bhsd_hybrid.py",
         "--zip-path", str(ZIP_PATH),
@@ -245,92 +158,153 @@ def run_bhsd_stage(label: str, extra_args: list[str]):
     if SAVE_FP16:
         cmd.append("--save-fp16")
     cmd.extend(extra_args)
-    print(f"\\n{'='*72}\\n>>> STAGE: {label}\\n{'='*72}")
+    print(f"\\n{{'='*72}}\\n>>> STAGE: {{label}}\\n{{'='*72}}", flush=True)
     t0 = time.monotonic()
-    subprocess.run(cmd, check=True, env=env)
-    print(f"<<< COMPLETED {label} in {(time.monotonic() - t0)/60:.1f} min")
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+    rc = proc.wait()
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    if rc != 0:
+        raise RuntimeError(f"Stage '{{label}}' failed with exit code {{rc}}")
+    print(f"<<< COMPLETED {{label}} in {{(time.monotonic() - t0)/60:.1f}} min", flush=True)
+
+def pack_and_download_zip(zip_filename: str, filter_fn=None) -> Path:
+    out_path = Path(OUT_DIR)
+    zip_out = Path(WORK_ROOT) / zip_filename
+    selected = []
+    for f in sorted(out_path.rglob("*")):
+        if not f.is_file():
+            continue
+        if f.name.startswith("cv5_") and f.suffix == ".pt":
+            continue
+        if filter_fn is not None and not filter_fn(f):
+            continue
+        if f.suffix == ".pt":
+            ckpt = torch.load(f, map_location="cpu", weights_only=True)
+            assert "state_dict" in ckpt and "config" in ckpt, f"Invalid checkpoint: {{f}}"
+            sha = hashlib.sha256(f.read_bytes()).hexdigest()
+            card = f.with_suffix(".model_card.json")
+            if card.is_file():
+                card_doc = json.loads(card.read_text(encoding="utf-8"))
+                assert card_doc.get("weights_sha256") == sha, f"SHA mismatch for {{f.name}}"
+            print(f"  Verified: {{f.name}} ({{f.stat().st_size / 1024**2:.2f}} MB) | SHA={{sha[:12]}}...", flush=True)
+        selected.append(f)
+    with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for f in selected:
+            zf.write(f, arcname=f.relative_to(out_path).as_posix())
+    print(f"\\n>>> PACKAGED: {{zip_out}} ({{zip_out.stat().st_size / 1024**2:.2f}} MB, {{len(selected)}} files)", flush=True)
+    try:
+        from google.colab import files as colab_files
+        colab_files.download(str(zip_out))
+    except Exception:
+        pass
+    return zip_out
+"""
+        ),
+        code_cell(
+            """
+# 4) الاكتشاف أو التحميل التلقائي لأرشيف BHSD label_192.zip من HuggingFace
+HF_DIRECT_URL = "https://huggingface.co/datasets/Wendy-Fly/BHSD/resolve/main/label_192.zip"
+
+def locate_or_download_bhsd_zip() -> Path:
+    for candidate in [
+        Path("/kaggle/input/bhsd-stroke/label_192.zip"),
+        Path("/kaggle/input/bhsd/label_192.zip"),
+        Path(WORK_ROOT) / "label_192.zip",
+        Path("./label_192.zip"),
+    ]:
+        if candidate.is_file() and zipfile.is_zipfile(candidate):
+            return candidate
+    if Path("/kaggle/input").exists():
+        for found in Path("/kaggle/input").rglob("label_192.zip"):
+            if found.is_file() and zipfile.is_zipfile(found):
+                return found
+
+    print("Downloading label_192.zip from HuggingFace Wendy-Fly/BHSD...", flush=True)
+    try:
+        from huggingface_hub import hf_hub_download
+        local_zip = Path(hf_hub_download(repo_id="Wendy-Fly/BHSD", filename="label_192.zip", repo_type="dataset"))
+        if zipfile.is_zipfile(local_zip):
+            return local_zip
+    except Exception as exc:
+        print(f"hf_hub_download fallback ({exc}); streaming via HTTPS...", flush=True)
+
+    import requests
+    dest = Path(WORK_ROOT) / "label_192.zip"
+    with requests.get(HF_DIRECT_URL, stream=True, timeout=120) as resp:
+        resp.raise_for_status()
+        with open(dest, "wb") as fh:
+            for chunk in resp.iter_content(chunk_size=8 * 1024 * 1024):
+                if chunk:
+                    fh.write(chunk)
+    assert zipfile.is_zipfile(dest), "Downloaded label_192.zip is corrupted!"
+    return dest
+
+ZIP_PATH = locate_or_download_bhsd_zip()
+print("Using verified BHSD archive:", ZIP_PATH, f"({ZIP_PATH.stat().st_size / 1024**3:.2f} GB)", flush=True)
+"""
+        ),
+        code_cell(
+            """
+# 5) المرحلة A: المقارنة الاستبعادية للنماذج الـ4 (single_class) + عرض الجدول والرسومات + تنزيل فوري!
+from IPython.display import display, Markdown, Image
 
 if RUN_SINGLE_CLASS_ABLATION:
-    run_bhsd_stage(
+    run_bhsd_stage_streamed(
         "Phase A — 4-Model Ablation (single_class, ConvNeXt-Tiny + Swin-Tiny)",
-        ["--mode", "ablation", "--task", "single_class", "--epochs", str(EPOCHS)],
+        ["--mode", "ablation", "--task", "single_class", "--epochs", str(ABLATION_EPOCHS)],
     )
-
+    md_report = Path(OUT_DIR) / "ablation_report_single_class.md"
+    if md_report.is_file():
+        display(Markdown(md_report.read_text(encoding="utf-8")))
+    for fig in sorted((Path(OUT_DIR) / "figures").glob("*.png")) if (Path(OUT_DIR) / "figures").exists() else []:
+        display(Image(filename=str(fig)))
+    pack_and_download_zip(
+        "neurostroke_bhsd_ablation_gpu.zip",
+        filter_fn=lambda f: "multilabel" not in f.as_posix() and "cv5_" not in f.name,
+    )
+"""
+        ),
+        code_cell(
+            """
+# 6) المرحلة B: النموذج الرائد الشامل متعدد التصنيفات (multilabel_full — 6,268 شريحة) + تنزيل فوري!
 if RUN_MULTILABEL_FLAGSHIP:
-    run_bhsd_stage(
+    run_bhsd_stage_streamed(
         "Phase B — Multi-Label Full Flagship (6,268 slices: Normal + Single + Multi ICH)",
-        ["--mode", "holdout", "--arch", "hybrid_moe_guided", "--task", "multilabel_full", "--epochs", str(EPOCHS)],
+        [
+            "--mode", "holdout", "--arch", "hybrid_moe_guided", "--task", "multilabel_full",
+            "--epochs", str(MULTILABEL_EPOCHS), "--max-gradcam-eval", "100",
+        ],
     )
-
+    pack_and_download_zip(
+        "neurostroke_bhsd_multilabel_gpu.zip",
+        filter_fn=lambda f: "multilabel" in f.as_posix(),
+    )
+"""
+        ),
+        code_cell(
+            """
+# 7) المرحلة C: التحقق المتقاطع الخماسي 5-Fold CV للمسار البحثي + تنزيل الحزمة الشاملة النهائية!
 if RUN_CV5_RESEARCH:
-    run_bhsd_stage(
+    run_bhsd_stage_streamed(
         "Phase C — 5-Fold Stratified Cross-Validation (Research Track C)",
         ["--mode", "cv5", "--arch", "hybrid_moe_guided", "--task", "single_class", "--epochs", str(CV5_EPOCHS)],
     )
-"""
-        ),
-        code_cell(
-            """
-# 6) عرض جدول المقارنة الاستبعادية واختبارات الدلالة وملخص 5-Fold CV والرسومات البحثية
-import json
-from pathlib import Path
-from IPython.display import display, Markdown, Image
+    for cv_json in sorted(Path(OUT_DIR).glob("cv5_summary_*.json")):
+        cv_doc = json.loads(cv_json.read_text(encoding="utf-8"))
+        print(f"\\n=== 5-FOLD CV SUMMARY ({cv_json.name}) ===")
+        print(json.dumps(cv_doc["aggregate_5fold"], indent=2))
+    pack_and_download_zip(
+        "neurostroke_bhsd_cv5_gpu.zip",
+        filter_fn=lambda f: "cv5_summary" in f.name,
+    )
 
-out_path = Path(OUT_DIR)
-for md_report in sorted(out_path.glob("ablation_report_*.md")):
-    display(Markdown(md_report.read_text(encoding="utf-8")))
-
-for cv_json in sorted(out_path.glob("cv5_summary_*.json")):
-    cv_doc = json.loads(cv_json.read_text(encoding="utf-8"))
-    print(f"\\n=== 5-FOLD CV SUMMARY ({cv_json.name}) ===")
-    print(json.dumps(cv_doc["aggregate_5fold"], indent=2))
-
-for fig in sorted((out_path / "figures").glob("*.png")) if (out_path / "figures").exists() else []:
-    print("\\nFigure:", fig.name)
-    display(Image(filename=str(fig)))
-"""
-        ),
-        code_cell(
-            """
-# 7) التحقق من سلامة كل أوزان .pt وتجهيز حزمة واحدة للتحميل المباشر (neurostroke_bhsd_gpu_results.zip)
-import hashlib, json, zipfile, torch
-from pathlib import Path
-
-out_path = Path(OUT_DIR)
-zip_out = Path(WORK_ROOT) / "neurostroke_bhsd_gpu_results.zip"
-
-# ندرج جميع الأوزان الإنتاجية والتقارير والرسومات (ونستثني أوزان الـ5 folds المؤقتة لإبقاء حجم الـzip خفيفًا)
-include_files = []
-for f in sorted(out_path.rglob("*")):
-    if not f.is_file():
-        continue
-    if f.name.startswith("cv5_") and f.suffix == ".pt":
-        continue
-    if f.suffix == ".pt":
-        # فحص سلامة التحميل وتطابق SHA-256 مع model_card
-        ckpt = torch.load(f, map_location="cpu", weights_only=True)
-        assert "state_dict" in ckpt and "config" in ckpt, f"Invalid checkpoint: {f}"
-        sha = hashlib.sha256(f.read_bytes()).hexdigest()
-        card = f.with_suffix(".model_card.json")
-        if card.is_file():
-            card_doc = json.loads(card.read_text(encoding="utf-8"))
-            assert card_doc.get("weights_sha256") == sha, f"SHA mismatch for {f.name}"
-        print(f"Verified checkpoint: {f.name} ({f.stat().st_size / 1024**2:.2f} MB) | SHA={sha[:12]}...")
-    include_files.append(f)
-
-with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-    for f in include_files:
-        arcname = f.relative_to(out_path).as_posix()
-        zf.write(f, arcname=arcname)
-
-print(f"\\nREADY TO DOWNLOAD: {zip_out} ({zip_out.stat().st_size / 1024**2:.2f} MB, {len(include_files)} files)")
-print("Next on your PC: run scripts/import-kaggle-results.ps1 -BhsdZip <path-to-zip>")
-try:
-    from google.colab import files as colab_files
-    print("Google Colab detected -> triggering automatic browser download of results zip...")
-    colab_files.download(str(zip_out))
-except Exception:
-    pass
+pack_and_download_zip("neurostroke_bhsd_gpu_results.zip")
+print("\\nALL BHSD GPU STAGES COMPLETE!")
 """
         ),
     ]
@@ -350,22 +324,11 @@ def build_isles_hybrid3d_research_notebook() -> Path:
     cells = [
         md_cell(
             """
-# NeuroStroke AI (بصيرة) — التدريب الكامل على GPU (Kaggle 16 GB): التجزئة ثلاثية الأبعاد الهجينة `HybridResUNet3DViT` (`ISLES-2022`)
+# NeuroStroke AI (بصيرة) — التدريب الكامل على GPU (Google Colab T4 / Kaggle P100): التجزئة ثلاثية الأبعاد الهجينة `HybridResUNet3DViT` (`ISLES-2022`)
 
-هذا الدفتر يدرّب نموذج التجزئة ثلاثي الأبعاد الهجين (**3D Residual CNN + 3D Vision Transformer Bottleneck + Deep Supervision + Focal-Tversky/Dice/BCE + MC Dropout**) على بيانات **ISLES-2022** على **بطاقة الرسوميات Kaggle GPU (`P100` أو `T4` — 16 GB VRAM)**، ويقارنه إحصائيًا بنموذج `ResUNet3D` المرجعي على الـ 50 مريض اختبار المعزولين!
-
-### إعدادات Kaggle المطلوبة قبل الضغط على `Save & Run All` (5 ثوانٍ):
-1. من القائمة اليمنى في Kaggle:
-   - اضغط **`+ Add Input`** → ابحث عن **`orvile/isles-2022-brain-stoke-dataset`** وأضفه (صفر رفع من جهازك!).
-   - **Accelerator:** اختر **`GPU P100`** (أو `GPU T4 x2`).
-   - **Internet:** فعّل **`On`**.
-2. بعد الانتهاء (~50–65 دقيقة لكلا النموذجين، أو ~25–30 دقيقة إذا جعلت `RUN_BASELINE_ABLATION = False`)، نزّل الملف الواحد الجاهز:
-   **`neurostroke_isles_gpu_results.zip`** (~50 MB فقط)!
-
-### ماذا ينتج هذا الدفتر بتوافق 100% مع منصة `NeuroStroke AI` (`Contract v1.0`)؟
-- **`isles2022_hybrid_resunet3d_vit.pt`** + **`.model_card.json`** + **`_test_eval.json`** (النموذج الهجين ثلاثي الأبعاد الرائد — يستبدل النموذج التجريبي `0.0189` بأداء حقيقي `Dice ~ 0.72–0.78+`!).
-- **`isles2022_resunet3d.pt`** + **`.model_card.json`** + **`_test_eval.json`** (النموذج المرجعي ثلاثي الأبعاد للمقارنة العلمية).
-- **`isles2022_wilcoxon_comparison.json/.md`** + رسم بحثي **`figures/isles2022_ablation_comparison.png`** بجميع المقاييس الرسمية: `Dice`، `IoU`، `Lesion-wise F1`، `HD95 (mm)`، `|ΔV| (mL)`، `Brier Score`، واختبار **Wilcoxon Signed-Rank** + **Bootstrap 95% CI**!
+هذا الدفتر يدرّب نموذج التجزئة ثلاثي الأبعاد الهجين (**3D Residual CNN + 3D Vision Transformer Bottleneck + Deep Supervision + Focal-Tversky/Dice/BCE + MC Dropout**) على **ISLES-2022** مع **تنزيل فوري بعد كل مرحلة**:
+1. **الخلية 7 (~25–30 دقيقة على T4):** تدريب وتقييم **`HybridResUNet3DViT`** على الـ50 مريض اختبار المعزولين ← يُنزّل فورًا **`neurostroke_isles_hybrid_gpu.zip`** (~26 MB).
+2. **الخلية 8 (~22–26 دقيقة على T4):** تدريب النموذج المرجعي **`ResUNet3D`** + اختبار الدلالة الإحصائية **Wilcoxon Signed-Rank** + رسم المقارنة ← يُنزّل **`neurostroke_isles_gpu_results.zip`** (~52 MB).
 
 > **Research Use Only — Not for Clinical Diagnosis or Treatment Decisions.**
 """
@@ -374,34 +337,35 @@ def build_isles_hybrid3d_research_notebook() -> Path:
             """
 # 1) تثبيت الحزم والتحقق الصارم من وجود بطاقة GPU
 !pip -q install nibabel scipy matplotlib kagglehub
-import os, json, time, random, hashlib, sys
+import gc, os, json, time, random, hashlib, sys, zipfile
 from datetime import datetime, timezone
+from pathlib import Path
 import numpy as np
 import torch
+
 print("PyTorch:", torch.__version__, "| CUDA available:", torch.cuda.is_available())
 assert torch.cuda.is_available(), (
-    "CUDA GPU is NOT enabled! In Kaggle right sidebar -> Session options -> Accelerator -> select GPU P100 or GPU T4."
+    "CUDA GPU is NOT enabled! On Colab: Runtime -> Change runtime type -> T4 GPU. On Kaggle: Accelerator -> GPU."
 )
 print("GPU Ready:", torch.cuda.get_device_name(0), "| VRAM:", round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 1), "GB")
 """
         ),
         code_cell(
             """
-# 2) إعدادات التدريب والمقارنة الاستبعادية (16 GB VRAM على Kaggle)
-RUN_BASELINE_ABLATION = True    # True = يدرب HybridResUNet3DViT + ResUNet3D + اختبار Wilcoxon (~55 دقيقة)
-                                # False = يدرب HybridResUNet3DViT فقط (~28 دقيقة)
-SEQUENCES = ["DWI", "ADC"]      # أو ["DWI", "ADC", "FLAIR"] لتجربة استبعاد القنوات
-EPOCHS = 100                    # 100-120 epoch مثالية على Kaggle P100/T4
-BASE_CHANNELS = 32              # السعة الكاملة (6.74M معلمة -> ~26 MB FP32)
+# 2) إعدادات التدريب والمقارنة الاستبعادية (15-16 GB VRAM على T4 / P100)
+RUN_BASELINE_ABLATION = True    # الخلية 8: ResUNet3D المرجعي + اختبار Wilcoxon
+SEQUENCES = ["DWI", "ADC"]
+EPOCHS = 100
+BASE_CHANNELS = 32
 TRANSFORMER_LAYERS = 2
 TRANSFORMER_HEADS = 4
-LOSS_MODE = "focal_tversky"     # "focal_tversky" (ممتاز للبؤر الصغيرة!) | "dice_bce"
-BATCH_SIZE = 4                  # 4 على بطاقة 16 GB (أسرع 1.8x واستقرار أعلى للتدرج)
+LOSS_MODE = "focal_tversky"
+BATCH_SIZE = 4
 PATCHES_PER_SUBJECT = 6
 PATCH_SIZE = (64, 64, 48)
 TARGET_SPACING = (2.0, 2.0, 2.0)
 VAL_INTERVAL = 10
-TEST_MC_PASSES = 4              # 4 تمريرات MC Dropout لتقدير عدم اليقين على حالات الاختبار الـ50
+TEST_MC_PASSES = 4
 LR = 1e-3
 SEED = 20261028
 
@@ -415,7 +379,6 @@ print("Export directory:", OUT_DIR)
             f"""
 # 3) فك ضغط وحدات المنصة (arch.py, preprocess.py, split_v1.json, research_stats.py, compare_models_wilcoxon.py)
 import base64, gzip
-from pathlib import Path
 
 def _write_gz(path_str: str, b64_str: str):
     p = Path(path_str)
@@ -444,14 +407,35 @@ from compare_models_wilcoxon import compare_eval_reports
 
 SPLIT_DOC = json.loads(Path("training/isles2022/split_v1.json").read_text(encoding="utf-8"))
 print("Split SHA-256:", SPLIT_DOC["sha256"], "| Counts:", SPLIT_DOC["counts"])
+
+def pack_and_download_isles_zip(zip_filename: str, filter_fn=None) -> Path:
+    out_path = Path(OUT_DIR)
+    zip_out = Path(WORK_ROOT) / zip_filename
+    files = [f for f in sorted(out_path.rglob("*")) if f.is_file() and (filter_fn is None or filter_fn(f))]
+    for f in files:
+        if f.suffix == ".pt":
+            ckpt = torch.load(f, map_location="cpu", weights_only=True)
+            assert "state_dict" in ckpt and "config" in ckpt
+            sha = hashlib.sha256(f.read_bytes()).hexdigest()
+            card = f.with_suffix(".model_card.json")
+            if card.is_file():
+                assert json.loads(card.read_text(encoding="utf-8"))["weights_sha256"] == sha
+            print(f"  Verified 3D checkpoint: {{f.name}} ({{f.stat().st_size / 1024**2:.2f}} MB) | SHA={{sha[:12]}}...", flush=True)
+    with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for f in files:
+            zf.write(f, arcname=f.relative_to(out_path).as_posix())
+    print(f"\\n>>> PACKAGED: {{zip_out}} ({{zip_out.stat().st_size / 1024**2:.2f}} MB, {{len(files)}} files)", flush=True)
+    try:
+        from google.colab import files as colab_files
+        colab_files.download(str(zip_out))
+    except Exception:
+        pass
+    return zip_out
 """
         ),
         code_cell(
             """
-# 4) الاكتشاف التلقائي لحالات ISLES-2022 على Kaggle (يدعم المجلدات المستخرجة أو الأرشيفات المضغوطة)
-import zipfile
-from pathlib import Path
-
+# 4) الاكتشاف أو التحميل التلقائي لحالات ISLES-2022 (يعمل على Kaggle و Google Colab تلقائيًا!)
 def locate_isles_root() -> Path:
     search_bases = [
         Path("/kaggle/input/isles-2022-brain-stoke-dataset"),
@@ -465,36 +449,33 @@ def locate_isles_root() -> Path:
             for deriv in base.rglob("derivatives"):
                 if deriv.is_dir() and any(deriv.glob("sub-strokecase*")):
                     return deriv.parent
-    # Fallback: extract if attached as a .zip file
     for base in [Path("/kaggle/input"), Path(".")]:
         if base.exists():
             for zp in base.rglob("*isles*.zip"):
                 target = Path(WORK_ROOT) / "isles_extracted"
                 if not target.exists():
-                    print("Extracting attached zip:", zp)
+                    print("Extracting attached zip:", zp, flush=True)
                     with zipfile.ZipFile(zp, "r") as zf:
                         zf.extractall(target)
                 for deriv in target.rglob("derivatives"):
                     if deriv.is_dir():
                         return deriv.parent
-    # Fallback: auto-download directly on Google Colab via kagglehub (public dataset, zero manual upload!)
     try:
         import kagglehub
-        print("ISLES-2022 not in /kaggle/input -> downloading automatically via kagglehub (orvile/isles-2022-brain-stoke-dataset)...")
+        print("Downloading ISLES-2022 automatically via kagglehub (orvile/isles-2022-brain-stoke-dataset)...", flush=True)
         dl_dir = Path(kagglehub.dataset_download("orvile/isles-2022-brain-stoke-dataset"))
         for deriv in dl_dir.rglob("derivatives"):
             if deriv.is_dir() and any(deriv.glob("sub-strokecase*")):
                 return deriv.parent
     except Exception as exc:
-        print(f"kagglehub auto-download note: {exc}")
+        print(f"kagglehub auto-download note: {exc}", flush=True)
 
     raise FileNotFoundError(
-        "ISLES-2022 dataset not found! On Kaggle click '+ Add Input' -> 'orvile/isles-2022-brain-stoke-dataset'. "
-        "On Colab ensure internet is on (or set os.environ['KAGGLE_API_TOKEN'] if needed)."
+        "ISLES-2022 dataset not found! On Kaggle click '+ Add Input' -> 'orvile/isles-2022-brain-stoke-dataset'."
     )
 
 ISLES_ROOT = locate_isles_root()
-print("Found ISLES-2022 root:", ISLES_ROOT)
+print("Found ISLES-2022 root:", ISLES_ROOT, flush=True)
 
 def discover_subjects(root: Path) -> dict:
     inv = {}
@@ -518,13 +499,13 @@ def discover_subjects(root: Path) -> dict:
     return inv
 
 INVENTORY = discover_subjects(ISLES_ROOT)
-print(f"Discovered {len(INVENTORY)} complete MRI subjects.")
+print(f"Discovered {len(INVENTORY)} complete MRI subjects.", flush=True)
 assert len(INVENTORY) >= 245, f"Expected 250 ISLES-2022 subjects, found {len(INVENTORY)}"
 """
         ),
         code_cell(
             """
-# 5) المعالجة المسبقة المتطابقة مع model-service وتجهيز الكاش السريع (175 تدريب + 25 تحقق؛ الـ50 اختبار معزولون تمامًا)
+# 5) المعالجة المسبقة المتطابقة مع model-service وتجهيز الكاش السريع (175 تدريب + 25 تحقق؛ 50 اختبار معزولون)
 import nibabel as nib
 from scipy.ndimage import affine_transform, zoom
 
@@ -562,14 +543,14 @@ def cache_subjects(sids):
             np.savez_compressed(out_p, image=stacked.astype(np.float16), mask=msk_p.astype(np.uint8))
         paths.append(out_p)
         if idx % 35 == 0 or idx == len(sids):
-            print(f"  cached {idx}/{len(sids)}")
+            print(f"  cached {idx}/{len(sids)}", flush=True)
     return paths
 
-print(f"Caching train split ({len(SPLIT_DOC['splits']['train'])} subjects)...")
+print(f"Caching train split ({len(SPLIT_DOC['splits']['train'])} subjects)...", flush=True)
 train_paths = cache_subjects(SPLIT_DOC["splits"]["train"])
-print(f"Caching val split ({len(SPLIT_DOC['splits']['val'])} subjects)...")
+print(f"Caching val split ({len(SPLIT_DOC['splits']['val'])} subjects)...", flush=True)
 val_paths = cache_subjects(SPLIT_DOC["splits"]["val"])
-print(f"Train & Val cached cleanly. Held-out {len(SPLIT_DOC['splits']['test'])} TEST cases remain strictly untouched until final evaluation.")
+print(f"Train & Val cached cleanly. Held-out {len(SPLIT_DOC['splits']['test'])} TEST cases remain strictly untouched.", flush=True)
 """
         ),
         code_cell(
@@ -677,7 +658,7 @@ def eval_val(model, collect_cal=False):
 
 def train_and_evaluate_model(arch_name: str) -> dict:
     random.seed(SEED); np.random.seed(SEED); torch.manual_seed(SEED); torch.cuda.manual_seed_all(SEED)
-    print(f"\\n{'='*72}\\n>>> TRAINING 3D MODEL: {arch_name} ({'+'.join(SEQUENCES)}) | epochs={EPOCHS}\\n{'='*72}")
+    print(f"\\n{'='*72}\\n>>> TRAINING 3D MODEL: {arch_name} ({'+'.join(SEQUENCES)}) | epochs={EPOCHS}\\n{'='*72}", flush=True)
     model_cfg = {
         "arch": arch_name, "in_channels": len(SEQUENCES), "base_channels": BASE_CHANNELS, "dropout": 0.15,
         "transformer_layers": TRANSFORMER_LAYERS, "transformer_heads": TRANSFORMER_HEADS,
@@ -685,7 +666,7 @@ def train_and_evaluate_model(arch_name: str) -> dict:
     }
     model = build_segmentation_model(model_cfg).to(device)
     param_count = sum(p.numel() for p in model.parameters())
-    print(f"{arch_name} parameters: {param_count:,}")
+    print(f"{arch_name} parameters: {param_count:,}", flush=True)
 
     loader = DataLoader(TRAIN_DATASET, batch_size=BATCH_SIZE, shuffle=True, num_workers=0, pin_memory=True)
     criterion = FocalTverskyDiceBCE(mode=LOSS_MODE).to(device)
@@ -719,7 +700,7 @@ def train_and_evaluate_model(arch_name: str) -> dict:
         if ep % VAL_INTERVAL == 0 or ep == EPOCHS:
             vd, vmed, _ = eval_val(model, False)
             row.update({"val_dice_mean": round(vd, 4), "val_dice_median": round(vmed, 4)})
-            print(f"  Epoch {ep:03d}/{EPOCHS} | loss={avg_loss:.4f} | val_dice={vd:.4f} (median={vmed:.4f}) | {(time.monotonic()-t0)/60:.1f}m")
+            print(f"  Epoch {ep:03d}/{EPOCHS} | loss={avg_loss:.4f} | val_dice={vd:.4f} (median={vmed:.4f}) | {(time.monotonic()-t0)/60:.1f}m", flush=True)
             if vd > best_dice:
                 best_dice = vd
                 best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -729,9 +710,8 @@ def train_and_evaluate_model(arch_name: str) -> dict:
     model.load_state_dict(best_state); model.to(device)
     final_vd, final_vmed, opt_temp = eval_val(model, True)
     elapsed_sec = round(time.monotonic() - t0, 1)
-    print(f"  Best Val Dice={final_vd:.4f} (median={final_vmed:.4f}) | T*={opt_temp} | Train time={elapsed_sec/60:.1f} min")
+    print(f"  Best Val Dice={final_vd:.4f} (median={final_vmed:.4f}) | T*={opt_temp} | Train time={elapsed_sec/60:.1f} min", flush=True)
 
-    # Held-out 50-patient evaluation (exact official ISLES-2022 metrics)
     test_sids = SPLIT_DOC["splits"]["test"]
     per_case = []
     for idx, sid in enumerate(test_sids, 1):
@@ -777,7 +757,7 @@ def train_and_evaluate_model(arch_name: str) -> dict:
             "brier_score": float(np.mean((prob_n - gt.astype(np.float32))**2)),
         })
         if idx % 10 == 0 or idx == len(test_sids):
-            print(f"  Evaluated {idx}/{len(test_sids)} ({sid}: dice={round(dice,4) if dice is not None else None})")
+            print(f"  Evaluated {idx}/{len(test_sids)} ({sid}: dice={round(dice,4) if dice is not None else None})", flush=True)
 
     dices = [c["dice"] for c in per_case if c["dice"] is not None]
     ious = [c["iou"] for c in per_case if c["iou"] is not None]
@@ -795,10 +775,9 @@ def train_and_evaluate_model(arch_name: str) -> dict:
         "brier_score_mean": round(float(np.mean(briers)), 5),
         "temperature_T": opt_temp,
     }
-    print(f"\\n=== [{arch_name}] HELD-OUT 50-PATIENT TEST SUMMARY ===")
-    print(json.dumps(summary, indent=2))
+    print(f"\\n=== [{arch_name}] HELD-OUT 50-PATIENT TEST SUMMARY ===", flush=True)
+    print(json.dumps(summary, indent=2), flush=True)
 
-    # Export exact Contract v1.0 checkpoint + model_card.json + test_eval.json
     ckpt = {
         "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
         "config": {
@@ -868,18 +847,28 @@ def train_and_evaluate_model(arch_name: str) -> dict:
     }
     eval_path = Path(OUT_DIR) / f"{stem}_test_eval.json"
     eval_path.write_text(json.dumps(eval_doc, indent=2) + "\\n", encoding="utf-8")
-    print(f"Saved: {out_pt.name} ({out_pt.stat().st_size/1024**2:.2f} MB) + {card_path.name} + {eval_path.name}")
+    print(f"Saved: {out_pt.name} ({out_pt.stat().st_size/1024**2:.2f} MB) + {card_path.name} + {eval_path.name}", flush=True)
+    del model, optimizer, scaler
+    gc.collect()
+    torch.cuda.empty_cache()
     return eval_doc
 """
         ),
         code_cell(
             """
-# 7) تشغيل التدريب (النموذج الهجين HybridResUNet3DViT أولًا ثم المرجعي ResUNet3D + اختبار Wilcoxon + رسم المقارنة)
+# 7) المرحلة 1: تدريب وتقييم النموذج الهجين الرائد HybridResUNet3DViT + تنزيل فوري لملف neurostroke_isles_hybrid_gpu.zip!
+hybrid_eval = train_and_evaluate_model("HybridResUNet3DViT")
+pack_and_download_isles_zip(
+    "neurostroke_isles_hybrid_gpu.zip",
+    filter_fn=lambda f: "hybrid_resunet3d_vit" in f.name,
+)
+"""
+        ),
+        code_cell(
+            """
+# 8) المرحلة 2: النموذج المرجعي ResUNet3D + اختبار Wilcoxon Signed-Rank + رسم المقارنة + تنزيل الحزمة الكاملة!
 import matplotlib.pyplot as plt
 from IPython.display import display, Markdown, Image
-
-hybrid_eval = train_and_evaluate_model("HybridResUNet3DViT")
-baseline_eval = None
 
 if RUN_BASELINE_ABLATION:
     baseline_eval = train_and_evaluate_model("ResUNet3D")
@@ -904,7 +893,6 @@ if RUN_BASELINE_ABLATION:
     (Path(OUT_DIR) / "isles2022_wilcoxon_comparison.md").write_text(md_text, encoding="utf-8")
     display(Markdown(md_text))
 
-    # رسم مقارنة بحثية عالية الدقة لـ Dice و Lesion-wise F1
     fig_dir = Path(OUT_DIR) / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), dpi=160)
@@ -925,40 +913,9 @@ if RUN_BASELINE_ABLATION:
     fig.savefig(fig_path, dpi=180, bbox_inches="tight")
     plt.close(fig)
     display(Image(filename=str(fig_path)))
-"""
-        ),
-        code_cell(
-            """
-# 8) التحقق من الأوزان وتجهيز حزمة واحدة جاهزة للتحميل (neurostroke_isles_gpu_results.zip)
-import hashlib, json, zipfile, torch
-from pathlib import Path
 
-out_path = Path(OUT_DIR)
-zip_out = Path(WORK_ROOT) / "neurostroke_isles_gpu_results.zip"
-files = [f for f in sorted(out_path.rglob("*")) if f.is_file()]
-
-for f in files:
-    if f.suffix == ".pt":
-        ckpt = torch.load(f, map_location="cpu", weights_only=True)
-        assert "state_dict" in ckpt and "config" in ckpt
-        sha = hashlib.sha256(f.read_bytes()).hexdigest()
-        card = f.with_suffix(".model_card.json")
-        if card.is_file():
-            assert json.loads(card.read_text(encoding="utf-8"))["weights_sha256"] == sha
-        print(f"Verified 3D checkpoint: {f.name} ({f.stat().st_size / 1024**2:.2f} MB) | SHA={sha[:12]}...")
-
-with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-    for f in files:
-        zf.write(f, arcname=f.relative_to(out_path).as_posix())
-
-print(f"\\nREADY TO DOWNLOAD: {zip_out} ({zip_out.stat().st_size / 1024**2:.2f} MB, {len(files)} files)")
-print("Next on your PC: run scripts/import-kaggle-results.ps1 -IslesZip <path-to-zip>")
-try:
-    from google.colab import files as colab_files
-    print("Google Colab detected -> triggering automatic browser download of results zip...")
-    colab_files.download(str(zip_out))
-except Exception:
-    pass
+pack_and_download_isles_zip("neurostroke_isles_gpu_results.zip")
+print("\\nALL ISLES-2022 GPU STAGES COMPLETE!")
 """
         ),
     ]
@@ -971,6 +928,6 @@ except Exception:
 if __name__ == "__main__":
     p_bhsd = build_bhsd_hybrid_research_notebook()
     p_isles = build_isles_hybrid3d_research_notebook()
-    print("Generated Plan A + Research Track C Kaggle/Colab GPU notebooks:")
+    print("Generated bulletproof per-stage Kaggle/Colab GPU notebooks:")
     print(" -", p_bhsd, f"({p_bhsd.stat().st_size / 1024:.1f} KB)")
     print(" -", p_isles, f"({p_isles.stat().st_size / 1024:.1f} KB)")

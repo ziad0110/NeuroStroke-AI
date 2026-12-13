@@ -380,6 +380,8 @@ def evaluate_model_comprehensive(
                 if not np.any(gt_mask):
                     continue
                 cam_info = compute_hybrid_gradcam(model, x_dev[i : i + 1], temperature=temperature)
+                model._last_cnn_map = None
+                model._last_vit_map = None
                 cam = cam_info["fused_cam"]
                 peak = np.unravel_index(int(np.argmax(cam)), cam.shape)
                 pointing_total += 1
@@ -871,7 +873,8 @@ def main() -> None:
         tr_rec, va_rec, te_rec = _collect(tr_vols), _collect(va_vols), _collect(te_vols)
         out_pt = args.output_dir / f"bhsd_{args.arch}_{args.task}.pt"
         res, vis = train_single_run(args.arch, tr_rec, va_rec, te_rec, cache_subdir, args, output_pt=out_pt, run_label="holdout")
-        save_publication_figures({args.arch: res}, args.output_dir / "figures", BHSD_CLASS_NAMES, vis)
+        fig_dir = args.output_dir / ("figures_multilabel" if args.task == "multilabel_full" else "figures")
+        save_publication_figures({args.arch: res}, fig_dir, BHSD_CLASS_NAMES, vis)
 
     elif args.mode == "ablation":
         tr_rec, va_rec, te_rec = _collect(tr_vols), _collect(va_vols), _collect(te_vols)
@@ -884,6 +887,8 @@ def main() -> None:
             results[a_mode] = res
             if vis:
                 flagship_vis = vis
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
         significance = compare_ablation_models(results, proposed_key="hybrid_moe_guided")
         report_doc = {
