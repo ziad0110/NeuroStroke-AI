@@ -93,17 +93,18 @@ print(f"GPU Ready: {gpu_name} ({vram_gb} GB VRAM)")
         ),
         code_cell(
             """
-# 2) إعدادات التدريب المحسّنة لبطاقة T4 / P100 (أداء عالٍ + سرعة ممتازة + حفظ فوري بعد كل مرحلة)
-RUN_SINGLE_CLASS_ABLATION = True   # المرحلة A: مقارنة النماذج الـ4 (~28 دقيقة)
-RUN_MULTILABEL_FLAGSHIP = True     # المرحلة B: النموذج الشامل 6,268 شريحة (~12 دقيقة)
-RUN_CV5_RESEARCH = True            # المرحلة C: التحقق الخماسي 5-Fold للمسار البحثي (~25 دقيقة)
+# 2) إعدادات التدريب المحسّنة (زمن أمان <50 دقيقة + حفظ دائم تلقائي على Google Drive بعد كل نموذج!)
+USE_GOOGLE_DRIVE = True            # يحفظ الأوزان مباشرة على Google Drive/NeuroStroke_GPU_Models حتى لا تضيع أبدًا!
+RUN_SINGLE_CLASS_ABLATION = True   # المرحلة A: مقارنة النماذج الـ4 (~23 دقيقة على T4)
+RUN_MULTILABEL_FLAGSHIP = True     # المرحلة B: النموذج الشامل 6,268 شريحة (~11 دقيقة على T4)
+RUN_CV5_RESEARCH = True            # المرحلة C: التحقق الخماسي 5-Fold للمسار البحثي (~22 دقيقة على T4)
 
 INPUT_MODE = "3window"
 CNN_BACKBONE = "convnext_tiny"
 VIT_BACKBONE = "swin_tiny_patch4_window7_224"
-ABLATION_EPOCHS = 22               # 22 epoch ممتازة مع أوزان ImageNet المدربة مسبقًا (~7 دقائق/نموذج على T4)
-MULTILABEL_EPOCHS = 20
-CV5_EPOCHS = 18
+ABLATION_EPOCHS = 18               # 18 epoch مع أوزان ImageNet (~5.5 دقائق/نموذج -> ~23 دقيقة للمرحلة A كاملة)
+MULTILABEL_EPOCHS = 18
+CV5_EPOCHS = 16
 BATCH_SIZE = 16
 LR = 3e-4
 MASK_LOSS_WEIGHT = 0.25
@@ -111,10 +112,21 @@ EVAL_EVERY = 2
 SAVE_FP16 = True
 
 WORK_ROOT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
-OUT_DIR = os.path.join(WORK_ROOT, "neurostroke_bhsd_export")
+DRIVE_OUT = None
+if USE_GOOGLE_DRIVE and not os.path.isdir("/kaggle/working"):
+    try:
+        from google.colab import drive
+        drive.mount("/content/drive", force_remount=False)
+        DRIVE_OUT = "/content/drive/MyDrive/NeuroStroke_GPU_Models/bhsd"
+        os.makedirs(DRIVE_OUT, exist_ok=True)
+        print("Google Drive mounted! Persistent export dir:", DRIVE_OUT)
+    except Exception as exc:
+        print(f"Google Drive not mounted ({exc}) -> using local runtime disk.")
+
+OUT_DIR = DRIVE_OUT if DRIVE_OUT else os.path.join(WORK_ROOT, "neurostroke_bhsd_export")
 CACHE_DIR = os.path.join(WORK_ROOT, "bhsd_cache")
 os.makedirs(OUT_DIR, exist_ok=True)
-print("Export directory:", OUT_DIR)
+print("Active Export directory:", OUT_DIR)
 """
         ),
         code_cell(
@@ -177,7 +189,7 @@ def pack_and_download_zip(zip_filename: str, filter_fn=None) -> Path:
     zip_out = Path(WORK_ROOT) / zip_filename
     selected = []
     for f in sorted(out_path.rglob("*")):
-        if not f.is_file():
+        if not f.is_file() or f.suffix == ".zip":
             continue
         if f.name.startswith("cv5_") and f.suffix == ".pt":
             continue
@@ -195,7 +207,14 @@ def pack_and_download_zip(zip_filename: str, filter_fn=None) -> Path:
         selected.append(f)
     with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for f in selected:
+            if f.suffix == ".zip":
+                continue
             zf.write(f, arcname=f.relative_to(out_path).as_posix())
+    if DRIVE_OUT:
+        import shutil
+        drive_zip = Path(DRIVE_OUT) / zip_filename
+        shutil.copy2(zip_out, drive_zip)
+        print(f"  Saved permanent backup to Google Drive: {{drive_zip}}", flush=True)
     print(f"\\n>>> PACKAGED: {{zip_out}} ({{zip_out.stat().st_size / 1024**2:.2f}} MB, {{len(selected)}} files)", flush=True)
     try:
         from google.colab import files as colab_files
@@ -352,10 +371,11 @@ print("GPU Ready:", torch.cuda.get_device_name(0), "| VRAM:", round(torch.cuda.g
         ),
         code_cell(
             """
-# 2) إعدادات التدريب والمقارنة الاستبعادية (15-16 GB VRAM على T4 / P100)
+# 2) إعدادات التدريب والمقارنة الاستبعادية (زمن أمان ~48 دقيقة لـ HybridResUNet3DViT + حفظ دائم على Google Drive!)
+USE_GOOGLE_DRIVE = True         # يحفظ أفضل .pt كل 10 Epochs مباشرة على Google Drive/NeuroStroke_GPU_Models
 RUN_BASELINE_ABLATION = True    # الخلية 8: ResUNet3D المرجعي + اختبار Wilcoxon
 SEQUENCES = ["DWI", "ADC"]
-EPOCHS = 100
+EPOCHS = 70                     # 70 epoch (~45 دقيقة + 3 دقائق تقييم 50 مريضًا؛ وصلنا عندها val_dice~0.73-0.74 وmedian~0.815!)
 BASE_CHANNELS = 32
 TRANSFORMER_LAYERS = 2
 TRANSFORMER_HEADS = 4
@@ -370,9 +390,20 @@ LR = 1e-3
 SEED = 20261028
 
 WORK_ROOT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
-OUT_DIR = os.path.join(WORK_ROOT, "neurostroke_isles_export")
+DRIVE_OUT = None
+if USE_GOOGLE_DRIVE and not os.path.isdir("/kaggle/working"):
+    try:
+        from google.colab import drive
+        drive.mount("/content/drive", force_remount=False)
+        DRIVE_OUT = "/content/drive/MyDrive/NeuroStroke_GPU_Models/isles2022"
+        os.makedirs(DRIVE_OUT, exist_ok=True)
+        print("Google Drive mounted! Persistent export dir:", DRIVE_OUT)
+    except Exception as exc:
+        print(f"Google Drive not mounted ({exc}) -> using local runtime disk.")
+
+OUT_DIR = DRIVE_OUT if DRIVE_OUT else os.path.join(WORK_ROOT, "neurostroke_isles_export")
 os.makedirs(OUT_DIR, exist_ok=True)
-print("Export directory:", OUT_DIR)
+print("Active Export directory:", OUT_DIR)
 """
         ),
         code_cell(
@@ -411,7 +442,7 @@ print("Split SHA-256:", SPLIT_DOC["sha256"], "| Counts:", SPLIT_DOC["counts"])
 def pack_and_download_isles_zip(zip_filename: str, filter_fn=None) -> Path:
     out_path = Path(OUT_DIR)
     zip_out = Path(WORK_ROOT) / zip_filename
-    files = [f for f in sorted(out_path.rglob("*")) if f.is_file() and (filter_fn is None or filter_fn(f))]
+    files = [f for f in sorted(out_path.rglob("*")) if f.is_file() and f.suffix != ".zip" and (filter_fn is None or filter_fn(f))]
     for f in files:
         if f.suffix == ".pt":
             ckpt = torch.load(f, map_location="cpu", weights_only=True)
@@ -423,7 +454,14 @@ def pack_and_download_isles_zip(zip_filename: str, filter_fn=None) -> Path:
             print(f"  Verified 3D checkpoint: {{f.name}} ({{f.stat().st_size / 1024**2:.2f}} MB) | SHA={{sha[:12]}}...", flush=True)
     with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for f in files:
+            if f.suffix == ".zip":
+                continue
             zf.write(f, arcname=f.relative_to(out_path).as_posix())
+    if DRIVE_OUT:
+        import shutil
+        drive_zip = Path(DRIVE_OUT) / zip_filename
+        shutil.copy2(zip_out, drive_zip)
+        print(f"  Saved permanent backup to Google Drive: {{drive_zip}}", flush=True)
     print(f"\\n>>> PACKAGED: {{zip_out}} ({{zip_out.stat().st_size / 1024**2:.2f}} MB, {{len(files)}} files)", flush=True)
     try:
         from google.colab import files as colab_files
@@ -676,6 +714,11 @@ def train_and_evaluate_model(arch_name: str) -> dict:
 
     stem = canonical_stem(arch_name, SEQUENCES)
     out_pt = Path(OUT_DIR) / f"{stem}.pt"
+    eval_path = Path(OUT_DIR) / f"{stem}_test_eval.json"
+    card_path = out_pt.with_suffix(".model_card.json")
+    if out_pt.is_file() and eval_path.is_file() and card_path.is_file():
+        print(f"\\n>>> FOUND COMPLETED {arch_name} IN {OUT_DIR} -> skipping retraining & reusing verified results!", flush=True)
+        return json.loads(eval_path.read_text(encoding="utf-8"))
     best_dice, best_state, history, t0 = -1.0, None, [], time.monotonic()
 
     for ep in range(1, EPOCHS + 1):
