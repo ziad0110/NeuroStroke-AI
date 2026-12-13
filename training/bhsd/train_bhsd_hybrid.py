@@ -751,8 +751,11 @@ def train_single_run(
 
     if output_pt is not None:
         output_pt.parent.mkdir(parents=True, exist_ok=True)
+        raw_sd = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+        if getattr(args, "save_fp16", False):
+            raw_sd = {k: (v.half() if torch.is_floating_point(v) else v) for k, v in raw_sd.items()}
         ckpt = {
-            "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+            "state_dict": raw_sd,
             "config": {
                 **model.get_config(),
                 "input_mode": args.input_mode,
@@ -763,6 +766,7 @@ def train_single_run(
             "metadata": {
                 "trained_at_utc": datetime.now(timezone.utc).isoformat(),
                 "training_stage": "smoke_validation" if args.smoke else "full_training",
+                "storage_dtype": "float16" if getattr(args, "save_fp16", False) else "float32",
                 "dataset": "BHSD (label_192)",
                 "task_mode": args.task,
                 "run_label": run_label,
@@ -817,6 +821,7 @@ def main() -> None:
     parser.add_argument("--no-tta", action="store_true")
     parser.add_argument("--no-pretrained", action="store_true")
     parser.add_argument("--freeze-early", action="store_true", help="Freeze early ImageNet stages (prevents overfitting & 2x faster on CPU/4GB GPU)")
+    parser.add_argument("--save-fp16", action="store_true", help="Store checkpoint float tensors in float16 (halves disk size with identical inference)")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--seed", type=int, default=20261028)
     parser.add_argument("--smoke", action="store_true", help="Fast GPU smoke test on 18 volumes for 2 epochs")
