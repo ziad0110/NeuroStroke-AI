@@ -1,0 +1,50 @@
+[
+  {
+    "subject_id": "sub-strokecase0038",
+    "category": "Focal Acute Infarct (High Precision)",
+    "axial_slice": 41,
+    "gt_volume_ml": 10.31,
+    "pred_volume_ml": 10.42,
+    "smoke_dice": 0.0221,
+    "hybrid_dice": 0.8931,
+    "lesion_f1": 0.75,
+    "hd95_mm": 2.83,
+    "max_slice_uncertainty": 0.99795
+  },
+  {
+    "subject_id": "sub-strokecase0031",
+    "category": "Large Territorial Infarct",
+    "axial_slice": 38,
+    "gt_volume_ml": 93.07,
+    "pred_volume_ml": 92.58,
+    "smoke_dice": 0.1759,
+    "hybrid_dice": 0.8896,
+    "lesion_f1": 0.6045,
+    "hd95_mm": 4.47,
+    "max_slice_uncertainty": 1.0
+  },
+  {
+    "subject_id": "sub-strokecase0018",
+    "category": "Small Infarct (Lesion-F1 = 1.00)",
+    "axial_slice": 18,
+    "gt_volume_ml": 1.06,
+    "pred_volume_ml": 0.74,
+    "smoke_dice": 0.0018,
+    "hybrid_dice": 0.7965,
+    "lesion_f1": 1.0,
+    "hd95_mm": 2.83,
+    "max_slice_uncertainty": 0.98619
+  },
+  {
+    "subject_id": "sub-strokecase0046",
+    "category": "Tiny 0.37 mL Punctate (Hard Edge Case)",
+    "axial_slice": 24,
+    "gt_volume_ml": 0.37,
+    "pred_volume_ml": 0.0,
+    "smoke_dice": 0.0006,
+    "hybrid_dice": 0.0,
+    "lesion_f1": 0.0,
+    "hd95_mm": null,
+    "max_slice_uncertainty": 0.14505
+  }
+]

@@ -774,13 +774,13 @@ def train_and_evaluate_model(arch_name: str) -> dict:
         pr = prob_n >= 0.5
 
         vox_ml = float(abs(np.linalg.det(dwi_img.affine[:3, :3]))) / 1000.0
-        inter = int(np.count_nonzero(pr & gt)); pc, gc = int(pr.sum()), int(gt.sum())
+        inter = int(np.count_nonzero(pr & gt)); pc, gt_cnt = int(pr.sum()), int(gt.sum())
         union = int(np.count_nonzero(pr | gt))
-        dice = 2.0 * inter / (pc + gc) if (pc + gc) > 0 else None
+        dice = 2.0 * inter / (pc + gt_cnt) if (pc + gt_cnt) > 0 else None
         iou = inter / union if union > 0 else None
-        abs_vol_diff_ml = abs(pc - gc) * vox_ml
+        abs_vol_diff_ml = abs(pc - gt_cnt) * vox_ml
         hd95 = None
-        if pc > 0 and gc > 0:
+        if pc > 0 and gt_cnt > 0:
             ps = np.argwhere(pr & ~binary_erosion(pr, CONN, border_value=0))
             gs = np.argwhere(gt & ~binary_erosion(gt, CONN, border_value=0))
             if len(ps) > 0 and len(gs) > 0:

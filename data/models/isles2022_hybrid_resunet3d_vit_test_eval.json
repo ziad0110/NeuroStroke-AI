@@ -1,0 +1,477 @@
+{
+  "arch": "HybridResUNet3DViT",
+  "sequences": [
+    "DWI",
+    "ADC"
+  ],
+  "weights_file": "isles2022_hybrid_resunet3d_vit.pt",
+  "weights_sha256": "666d6f69d7a4d54b7ff9a5d7f9b5241a37bd5afc223924d9749af436d246c4b9",
+  "summary": {
+    "arch": "HybridResUNet3DViT",
+    "sequences": [
+      "DWI",
+      "ADC"
+    ],
+    "test_cases": 50,
+    "dice_mean": 0.7579,
+    "dice_median": 0.8116,
+    "iou_mean": 0.6428,
+    "lesion_f1_mean": 0.698,
+    "hd95_mm_median": 4.47,
+    "abs_volume_diff_ml_mean": 3.16,
+    "brier_score_mean": 0.00061,
+    "temperature_T": 2.535
+  },
+  "per_case": [
+    {
+      "subject_id": "sub-strokecase0009",
+      "dice": 0.8321033210332104,
+      "iou": 0.7124802527646129,
+      "lesion_f1": 0.8292682926829269,
+      "hd95_mm": 2.8284271243077277,
+      "abs_volume_diff_ml": 0.304,
+      "brier_score": 0.00015698820061516017
+    },
+    {
+      "subject_id": "sub-strokecase0018",
+      "dice": 0.7964601769911505,
+      "iou": 0.6617647058823529,
+      "lesion_f1": 1.0,
+      "hd95_mm": 2.828427154666733,
+      "abs_volume_diff_ml": 0.32,
+      "brier_score": 4.3361873395042494e-05
+    },
+    {
+      "subject_id": "sub-strokecase0019",
+      "dice": 0.8617894792604757,
+      "iou": 0.757144186912408,
+      "lesion_f1": 0.25,
+      "hd95_mm": 5.9999999663539185,
+      "abs_volume_diff_ml": 13.864,
+      "brier_score": 0.002231157850474119
+    },
+    {
+      "subject_id": "sub-strokecase0026",
+      "dice": 0.7614107883817427,
+      "iou": 0.6147403685092128,
+      "lesion_f1": 0.6918238993710691,
+      "hd95_mm": 10.411206296715307,
+      "abs_volume_diff_ml": 0.496,
+      "brier_score": 0.0001788886875147
+    },
+    {
+      "subject_id": "sub-strokecase0031",
+      "dice": 0.8902428485005618,
+      "iou": 0.8021960906471458,
+      "lesion_f1": 0.6045340050377834,
+      "hd95_mm": 4.472135999875481,
+      "abs_volume_diff_ml": 1.008,
+      "brier_score": 0.0020928289741277695
+    },
+    {
+      "subject_id": "sub-strokecase0033",
+      "dice": 0.8654068646355573,
+      "iou": 0.7627464309993202,
+      "lesion_f1": 0.721153846153846,
+      "hd95_mm": 2.8284271161286476,
+      "abs_volume_diff_ml": 7.328,
+      "brier_score": 0.001186623703688383
+    },
+    {
+      "subject_id": "sub-strokecase0036",
+      "dice": 0.8600228223659186,
+      "iou": 0.7544210877544211,
+      "lesion_f1": 0.8181818181818181,
+      "hd95_mm": 4.35410198775903,
+      "abs_volume_diff_ml": 4.928,
+      "brier_score": 0.0006307360017672181
+    },
+    {
+      "subject_id": "sub-strokecase0038",
+      "dice": 0.8941267387944358,
+      "iou": 0.8085255066387141,
+      "lesion_f1": 0.7499999999999999,
+      "hd95_mm": 2.828427089896456,
+      "abs_volume_diff_ml": 0.08,
+      "brier_score": 0.0002314226294402033
+    },
+    {
+      "subject_id": "sub-strokecase0040",
+      "dice": 0.7673289183222958,
+      "iou": 0.6224928366762178,
+      "lesion_f1": 0.7128712871287128,
+      "hd95_mm": 6.03245562427421,
+      "abs_volume_diff_ml": 3.112,
+      "brier_score": 0.00048614214756526053
+    },
+    {
+      "subject_id": "sub-strokecase0046",
+      "dice": 0.0,
+      "iou": 0.0,
+      "lesion_f1": 0.0,
+      "hd95_mm": null,
+      "abs_volume_diff_ml": 0.368,
+      "brier_score": 4.271671787137166e-05
+    },
+    {
+      "subject_id": "sub-strokecase0048",
+      "dice": 0.8291359938008523,
+      "iou": 0.7081403044341495,
+      "lesion_f1": 0.6895874263261296,
+      "hd95_mm": 4.472135942041433,
+      "abs_volume_diff_ml": 13.888,
+      "brier_score": 0.0021608532406389713
+    },
+    {
+      "subject_id": "sub-strokecase0050",
+      "dice": 0.7001663893510816,
+      "iou": 0.5386584741423451,
+      "lesion_f1": 0.7676767676767676,
+      "hd95_mm": 6.633249408059699,
+      "abs_volume_diff_ml": 6.76,
+      "brier_score": 0.0008255658322013915
+    },
+    {
+      "subject_id": "sub-strokecase0052",
+      "dice": 0.8553305684313247,
+      "iou": 0.7472293265132139,
+      "lesion_f1": 0.8,
+      "hd95_mm": 5.656854295669639,
+      "abs_volume_diff_ml": 0.056,
+      "brier_score": 0.0004905621754005551
+    },
+    {
+      "subject_id": "sub-strokecase0056",
+      "dice": 0.751131221719457,
+      "iou": 0.6014492753623188,
+      "lesion_f1": 0.888888888888889,
+      "hd95_mm": 37.26588974415691,
+      "abs_volume_diff_ml": 0.424,
+      "brier_score": 4.975647971150465e-05
+    },
+    {
+      "subject_id": "sub-strokecase0060",
+      "dice": 0.9279279279279279,
+      "iou": 0.865546218487395,
+      "lesion_f1": 1.0,
+      "hd95_mm": 2.8284270229182553,
+      "abs_volume_diff_ml": 0.0,
+      "brier_score": 0.000663821876514703
+    },
+    {
+      "subject_id": "sub-strokecase0065",
+      "dice": 0.9042231075697211,
+      "iou": 0.8251890634089587,
+      "lesion_f1": 0.2857142857142857,
+      "hd95_mm": 2.0000000905127537,
+      "abs_volume_diff_ml": 3.96,
+      "brier_score": 0.0005185543559491634
+    },
+    {
+      "subject_id": "sub-strokecase0070",
+      "dice": 0.8759124087591241,
+      "iou": 0.7792207792207793,
+      "lesion_f1": 1.0,
+      "hd95_mm": 1.999999975791619,
+      "abs_volume_diff_ml": 0.024,
+      "brier_score": 1.65967194334371e-05
+    },
+    {
+      "subject_id": "sub-strokecase0076",
+      "dice": 0.7031375703942075,
+      "iou": 0.5421836228287841,
+      "lesion_f1": 0.7770270270270271,
+      "hd95_mm": 22.41423835796647,
+      "abs_volume_diff_ml": 2.168,
+      "brier_score": 0.00034167562262155116
+    },
+    {
+      "subject_id": "sub-strokecase0078",
+      "dice": 0.8621735533934691,
+      "iou": 0.7577373121927578,
+      "lesion_f1": 0.5809128630705394,
+      "hd95_mm": 10.019804416716712,
+      "abs_volume_diff_ml": 21.736,
+      "brier_score": 0.0030555594712495804
+    },
+    {
+      "subject_id": "sub-strokecase0080",
+      "dice": 0.8115942028985508,
+      "iou": 0.6829268292682927,
+      "lesion_f1": 1.0,
+      "hd95_mm": 2.0000000704108762,
+      "abs_volume_diff_ml": 0.208,
+      "brier_score": 2.3871651137596928e-05
+    },
+    {
+      "subject_id": "sub-strokecase0087",
+      "dice": 0.868814005377882,
+      "iou": 0.7680558365365163,
+      "lesion_f1": 0.7058823529411764,
+      "hd95_mm": 4.472135968964102,
+      "abs_volume_diff_ml": 16.664,
+      "brier_score": 0.0019503229996189475
+    },
+    {
+      "subject_id": "sub-strokecase0100",
+      "dice": 0.9037037037037037,
+      "iou": 0.8243243243243243,
+      "lesion_f1": 1.0,
+      "hd95_mm": 2.000000082385311,
+      "abs_volume_diff_ml": 0.056,
+      "brier_score": 1.2521401004050858e-05
+    },
+    {
+      "subject_id": "sub-strokecase0102",
+      "dice": 0.8688380796444652,
+      "iou": 0.7680934656741109,
+      "lesion_f1": 0.7461139896373057,
+      "hd95_mm": 3.797593787271127,
+      "abs_volume_diff_ml": 0.317,
+      "brier_score": 0.0003643764939624816
+    },
+    {
+      "subject_id": "sub-strokecase0104",
+      "dice": 0.9193770742915497,
+      "iou": 0.8507843507843508,
+      "lesion_f1": 0.5909090909090909,
+      "hd95_mm": 26.11127248070939,
+      "abs_volume_diff_ml": 2.376,
+      "brier_score": 0.0013132867170497775
+    },
+    {
+      "subject_id": "sub-strokecase0108",
+      "dice": 0.8641251221896383,
+      "iou": 0.7607573149741824,
+      "lesion_f1": 0.7878787878787878,
+      "hd95_mm": 2.828427133472848,
+      "abs_volume_diff_ml": 0.536,
+      "brier_score": 0.00012732399045489728
+    },
+    {
+      "subject_id": "sub-strokecase0113",
+      "dice": 0.9187365838699786,
+      "iou": 0.8496880317640386,
+      "lesion_f1": 0.7839195979899497,
+      "hd95_mm": 2.828427083397585,
+      "abs_volume_diff_ml": 4.84,
+      "brier_score": 0.0010724634630605578
+    },
+    {
+      "subject_id": "sub-strokecase0120",
+      "dice": 0.7960526315789473,
+      "iou": 0.6612021857923497,
+      "lesion_f1": 0.6258148631029987,
+      "hd95_mm": 6.324555372431343,
+      "abs_volume_diff_ml": 9.808,
+      "brier_score": 0.0014958548126742244
+    },
+    {
+      "subject_id": "sub-strokecase0123",
+      "dice": 0.9389966789022898,
+      "iou": 0.8850082372322899,
+      "lesion_f1": 0.6542056074766356,
+      "hd95_mm": 2.8284271404942483,
+      "abs_volume_diff_ml": 2.576,
+      "brier_score": 0.0011910841567441821
+    },
+    {
+      "subject_id": "sub-strokecase0136",
+      "dice": 0.4117647058823529,
+      "iou": 0.25925925925925924,
+      "lesion_f1": 0.6666666666666666,
+      "hd95_mm": 24.413110867665658,
+      "abs_volume_diff_ml": 0.144,
+      "brier_score": 3.4466014767531306e-05
+    },
+    {
+      "subject_id": "sub-strokecase0137",
+      "dice": 0.7136563876651982,
+      "iou": 0.5547945205479452,
+      "lesion_f1": 1.0,
+      "hd95_mm": 4.603312851796166,
+      "abs_volume_diff_ml": 0.8698,
+      "brier_score": 0.00011118377005914226
+    },
+    {
+      "subject_id": "sub-strokecase0142",
+      "dice": 0.87893864013267,
+      "iou": 0.7840236686390533,
+      "lesion_f1": 0.6666666666666666,
+      "hd95_mm": 1.99999998110743,
+      "abs_volume_diff_ml": 0.312,
+      "brier_score": 6.202836812008172e-05
+    },
+    {
+      "subject_id": "sub-strokecase0144",
+      "dice": 0.0,
+      "iou": 0.0,
+      "lesion_f1": 0.0,
+      "hd95_mm": null,
+      "abs_volume_diff_ml": 0.08,
+      "brier_score": 1.0954687240882777e-05
+    },
+    {
+      "subject_id": "sub-strokecase0146",
+      "dice": 0.7979570990806946,
+      "iou": 0.6638341264445955,
+      "lesion_f1": 0.712871287128713,
+      "hd95_mm": 6.324555055922207,
+      "abs_volume_diff_ml": 2.872,
+      "brier_score": 0.0008395554032176733
+    },
+    {
+      "subject_id": "sub-strokecase0152",
+      "dice": 0.7723785166240409,
+      "iou": 0.6291666666666667,
+      "lesion_f1": 0.7916666666666667,
+      "hd95_mm": 13.520184710712122,
+      "abs_volume_diff_ml": 0.424,
+      "brier_score": 8.293813880300149e-05
+    },
+    {
+      "subject_id": "sub-strokecase0158",
+      "dice": 0.7964601769911505,
+      "iou": 0.6617647058823529,
+      "lesion_f1": 0.7128712871287128,
+      "hd95_mm": 59.79259729942556,
+      "abs_volume_diff_ml": 0.536,
+      "brier_score": 0.00014729522808920592
+    },
+    {
+      "subject_id": "sub-strokecase0159",
+      "dice": 0.738562091503268,
+      "iou": 0.5854922279792746,
+      "lesion_f1": 0.5413533834586467,
+      "hd95_mm": 14.832206925526837,
+      "abs_volume_diff_ml": 0.7129,
+      "brier_score": 0.0002922228304669261
+    },
+    {
+      "subject_id": "sub-strokecase0165",
+      "dice": 0.744197410212558,
+      "iou": 0.5926070038910506,
+      "lesion_f1": 0.5882352941176471,
+      "hd95_mm": 3.437500287940185,
+      "abs_volume_diff_ml": 4.2665,
+      "brier_score": 0.0006911832024343312
+    },
+    {
+      "subject_id": "sub-strokecase0170",
+      "dice": null,
+      "iou": null,
+      "lesion_f1": null,
+      "hd95_mm": null,
+      "abs_volume_diff_ml": 0.0,
+      "brier_score": 5.118001240589365e-07
+    },
+    {
+      "subject_id": "sub-strokecase0175",
+      "dice": 0.916083916083916,
+      "iou": 0.8451612903225807,
+      "lesion_f1": 1.0,
+      "hd95_mm": 1.1458334547531432,
+      "abs_volume_diff_ml": 0.3529,
+      "brier_score": 5.134294769959524e-05
+    },
+    {
+      "subject_id": "sub-strokecase0181",
+      "dice": 0.47894567663130827,
+      "iou": 0.3148774302620456,
+      "lesion_f1": 0.4580152671755725,
+      "hd95_mm": 18.54723705513887,
+      "abs_volume_diff_ml": 7.528,
+      "brier_score": 0.0014281121548265219
+    },
+    {
+      "subject_id": "sub-strokecase0182",
+      "dice": 0.359375,
+      "iou": 0.21904761904761905,
+      "lesion_f1": 0.5,
+      "hd95_mm": 22.21306741691079,
+      "abs_volume_diff_ml": 1.2708,
+      "brier_score": 0.0001748527429299429
+    },
+    {
+      "subject_id": "sub-strokecase0185",
+      "dice": 0.77882797731569,
+      "iou": 0.6377708978328174,
+      "lesion_f1": 0.8333333333333333,
+      "hd95_mm": 1.1458334405660355,
+      "abs_volume_diff_ml": 0.4474,
+      "brier_score": 7.373433618340641e-05
+    },
+    {
+      "subject_id": "sub-strokecase0195",
+      "dice": 0.7467616580310881,
+      "iou": 0.5958656330749355,
+      "lesion_f1": 0.65,
+      "hd95_mm": 3.593750064714313,
+      "abs_volume_diff_ml": 10.0427,
+      "brier_score": 0.0014154586242511868
+    },
+    {
+      "subject_id": "sub-strokecase0196",
+      "dice": 0.9182833627278072,
+      "iou": 0.8489130434782609,
+      "lesion_f1": 0.7499999999999999,
+      "hd95_mm": 1.9999999957461179,
+      "abs_volume_diff_ml": 0.272,
+      "brier_score": 0.00021501876472029835
+    },
+    {
+      "subject_id": "sub-strokecase0212",
+      "dice": 0.4721030042918455,
+      "iou": 0.3089887640449438,
+      "lesion_f1": 0.8,
+      "hd95_mm": 46.3244419302517,
+      "abs_volume_diff_ml": 0.344,
+      "brier_score": 0.00011712140985764563
+    },
+    {
+      "subject_id": "sub-strokecase0213",
+      "dice": 0.8488448844884489,
+      "iou": 0.7373853211009175,
+      "lesion_f1": 0.7706422018348624,
+      "hd95_mm": 3.9999999382555917,
+      "abs_volume_diff_ml": 0.744,
+      "brier_score": 0.0001984261762117967
+    },
+    {
+      "subject_id": "sub-strokecase0216",
+      "dice": 0.5766590389016019,
+      "iou": 0.40514469453376206,
+      "lesion_f1": 0.8181818181818181,
+      "hd95_mm": 6.795474071828551,
+      "abs_volume_diff_ml": 1.256,
+      "brier_score": 0.00015936337877064943
+    },
+    {
+      "subject_id": "sub-strokecase0218",
+      "dice": 0.7767086109055021,
+      "iou": 0.6349334409035902,
+      "lesion_f1": 0.9198606271777002,
+      "hd95_mm": 38.97175415937461,
+      "abs_volume_diff_ml": 5.64,
+      "brier_score": 0.0007779030129313469
+    },
+    {
+      "subject_id": "sub-strokecase0220",
+      "dice": 0.7607090103397341,
+      "iou": 0.6138259833134684,
+      "lesion_f1": 0.5,
+      "hd95_mm": 8.94427227123922,
+      "abs_volume_diff_ml": 0.048,
+      "brier_score": 0.00027421361301094294
+    },
+    {
+      "subject_id": "sub-strokecase0250",
+      "dice": 0.8191721132897604,
+      "iou": 0.6937269372693727,
+      "lesion_f1": 0.4615384615384615,
+      "hd95_mm": 5.5817953088070995,
+      "abs_volume_diff_ml": 1.8288,
+      "brier_score": 0.00031359121203422546
+    }
+  ]
+}
