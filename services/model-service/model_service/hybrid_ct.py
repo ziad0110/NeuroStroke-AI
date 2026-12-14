@@ -113,29 +113,32 @@ def _to_nchw_spatial(feat: torch.Tensor) -> torch.Tensor:
 
 
 def _compute_entropy_normalized(logits: torch.Tensor, task_mode: TaskMode) -> torch.Tensor:
-    """Normalized predictive entropy in [0, 1] per sample [B, 1]."""
-    eps = 1e-7
+    """Normalized predictive entropy in [0, 1] per sample [B, 1] (computed in fp32 for AMP safety)."""
+    z = logits.float()
+    eps = 1e-6
     if task_mode == "single_class":
-        probs = torch.softmax(logits, dim=-1).clamp(eps, 1.0 - eps)
+        probs = torch.softmax(z, dim=-1).clamp(eps, 1.0 - eps)
         ent = -(probs * probs.log()).sum(dim=-1, keepdim=True)
-        return ent / math.log(max(2, logits.shape[-1]))
-    probs = torch.sigmoid(logits).clamp(eps, 1.0 - eps)
+        return ent / math.log(max(2, z.shape[-1]))
+    probs = torch.sigmoid(z).clamp(eps, 1.0 - eps)
     bin_ent = -(probs * probs.log() + (1.0 - probs) * (1.0 - probs).log())
     return (bin_ent / math.log(2.0)).mean(dim=-1, keepdim=True)
 
 
 def _js_divergence(logits_a: torch.Tensor, logits_b: torch.Tensor, task_mode: TaskMode) -> torch.Tensor:
-    """Jensen-Shannon divergence in [0, 1] measuring CNN vs ViT specialist disagreement [B]."""
-    eps = 1e-7
+    """Jensen-Shannon divergence in [0, 1] measuring CNN vs ViT specialist disagreement [B] (fp32)."""
+    za = logits_a.float()
+    zb = logits_b.float()
+    eps = 1e-6
     if task_mode == "single_class":
-        p = torch.softmax(logits_a, dim=-1).clamp(eps, 1.0)
-        q = torch.softmax(logits_b, dim=-1).clamp(eps, 1.0)
+        p = torch.softmax(za, dim=-1).clamp(eps, 1.0)
+        q = torch.softmax(zb, dim=-1).clamp(eps, 1.0)
         m = 0.5 * (p + q)
         kl_pm = (p * (p.log() - m.log())).sum(dim=-1)
         kl_qm = (q * (q.log() - m.log())).sum(dim=-1)
         return (0.5 * (kl_pm + kl_qm) / math.log(2.0)).clamp(0.0, 1.0)
-    p = torch.sigmoid(logits_a).clamp(eps, 1.0 - eps)
-    q = torch.sigmoid(logits_b).clamp(eps, 1.0 - eps)
+    p = torch.sigmoid(za).clamp(eps, 1.0 - eps)
+    q = torch.sigmoid(zb).clamp(eps, 1.0 - eps)
     m = 0.5 * (p + q)
     js_per_cls = 0.5 * (
         p * (p.log() - m.log())

@@ -371,11 +371,12 @@ print("GPU Ready:", torch.cuda.get_device_name(0), "| VRAM:", round(torch.cuda.g
         ),
         code_cell(
             """
-# 2) إعدادات التدريب والمقارنة الاستبعادية (زمن أمان ~48 دقيقة لـ HybridResUNet3DViT + تنزيل فوري بعد كل مرحلة!)
+# 2) إعدادات التدريب والمقارنة الاستبعادية (70 Epoch مطابقة لـ HybridResUNet3DViT — ~35 دقيقة للـ ResUNet3D + اختبار Wilcoxon!)
 USE_GOOGLE_DRIVE = False        # اجعلها True فقط إذا نسخت الدفتر إلى Google Drive أولًا (Copy to Drive)
-RUN_BASELINE_ABLATION = True    # الخلية 8: ResUNet3D المرجعي + اختبار Wilcoxon
+REUSE_GITHUB_HYBRID_EVAL = True # True = يستخدم نتائج HybridResUNet3DViT المثبتة (Dice 0.7579) من GitHub ويدرب ResUNet3D + Wilcoxon مباشرة (~35 دقيقة!)
+RUN_BASELINE_ABLATION = True    # الخلية 8: ResUNet3D المرجعي + اختبار Wilcoxon Signed-Rank على نفس الـ50 مريضًا!
 SEQUENCES = ["DWI", "ADC"]
-EPOCHS = 70                     # 70 epoch (~45 دقيقة + 3 دقائق تقييم 50 مريضًا؛ وصلنا عندها val_dice~0.73-0.74 وmedian~0.815!)
+EPOCHS = 70                     # نفس عدد Epochs بالضبط لمقارنة عادلة 100% بين ResUNet3D و HybridResUNet3DViT
 BASE_CHANNELS = 32
 TRANSFORMER_LAYERS = 2
 TRANSFORMER_HEADS = 4
@@ -899,12 +900,21 @@ def train_and_evaluate_model(arch_name: str) -> dict:
         ),
         code_cell(
             """
-# 7) المرحلة 1: تدريب وتقييم النموذج الهجين الرائد HybridResUNet3DViT + تنزيل فوري لملف neurostroke_isles_hybrid_gpu.zip!
-hybrid_eval = train_and_evaluate_model("HybridResUNet3DViT")
-pack_and_download_isles_zip(
-    "neurostroke_isles_hybrid_gpu.zip",
-    filter_fn=lambda f: "hybrid_resunet3d_vit" in f.name,
-)
+# 7) المرحلة 1: تحميل نتائج HybridResUNet3DViT المثبتة (Dice 0.7579) من GitHub أو إعادة تدريبها عند الحاجة
+GITHUB_HYBRID_EVAL_URL = "https://raw.githubusercontent.com/ziad0110/NeuroStroke-AI/main/data/models/isles2022_hybrid_resunet3d_vit_test_eval.json"
+if REUSE_GITHUB_HYBRID_EVAL:
+    import urllib.request
+    local_h_eval = Path(OUT_DIR) / "isles2022_hybrid_resunet3d_vit_test_eval.json"
+    print("Fetching verified HybridResUNet3DViT 50-patient test eval from GitHub...", flush=True)
+    urllib.request.urlretrieve(GITHUB_HYBRID_EVAL_URL, local_h_eval)
+    hybrid_eval = json.loads(local_h_eval.read_text(encoding="utf-8"))
+    print("Loaded verified HybridResUNet3DViT summary:", json.dumps(hybrid_eval["summary"], indent=2), flush=True)
+else:
+    hybrid_eval = train_and_evaluate_model("HybridResUNet3DViT")
+    pack_and_download_isles_zip(
+        "neurostroke_isles_hybrid_gpu.zip",
+        filter_fn=lambda f: "hybrid_resunet3d_vit" in f.name,
+    )
 """
         ),
         code_cell(
