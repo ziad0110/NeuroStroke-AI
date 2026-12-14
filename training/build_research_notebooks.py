@@ -93,8 +93,8 @@ print(f"GPU Ready: {gpu_name} ({vram_gb} GB VRAM)")
         ),
         code_cell(
             """
-# 2) إعدادات التدريب المحسّنة (زمن أمان <50 دقيقة + حفظ دائم تلقائي على Google Drive بعد كل نموذج!)
-USE_GOOGLE_DRIVE = True            # يحفظ الأوزان مباشرة على Google Drive/NeuroStroke_GPU_Models حتى لا تضيع أبدًا!
+# 2) إعدادات التدريب المحسّنة (زمن أمان ~23 دقيقة للمرحلة A + تنزيل فوري بعد كل مرحلة بدون توقف!)
+USE_GOOGLE_DRIVE = False           # اجعلها True فقط إذا نسخت الدفتر إلى Google Drive أولًا (Copy to Drive)
 RUN_SINGLE_CLASS_ABLATION = True   # المرحلة A: مقارنة النماذج الـ4 (~23 دقيقة على T4)
 RUN_MULTILABEL_FLAGSHIP = True     # المرحلة B: النموذج الشامل 6,268 شريحة (~11 دقيقة على T4)
 RUN_CV5_RESEARCH = True            # المرحلة C: التحقق الخماسي 5-Fold للمسار البحثي (~22 دقيقة على T4)
@@ -371,8 +371,8 @@ print("GPU Ready:", torch.cuda.get_device_name(0), "| VRAM:", round(torch.cuda.g
         ),
         code_cell(
             """
-# 2) إعدادات التدريب والمقارنة الاستبعادية (زمن أمان ~48 دقيقة لـ HybridResUNet3DViT + حفظ دائم على Google Drive!)
-USE_GOOGLE_DRIVE = True         # يحفظ أفضل .pt كل 10 Epochs مباشرة على Google Drive/NeuroStroke_GPU_Models
+# 2) إعدادات التدريب والمقارنة الاستبعادية (زمن أمان ~48 دقيقة لـ HybridResUNet3DViT + تنزيل فوري بعد كل مرحلة!)
+USE_GOOGLE_DRIVE = False        # اجعلها True فقط إذا نسخت الدفتر إلى Google Drive أولًا (Copy to Drive)
 RUN_BASELINE_ABLATION = True    # الخلية 8: ResUNet3D المرجعي + اختبار Wilcoxon
 SEQUENCES = ["DWI", "ADC"]
 EPOCHS = 70                     # 70 epoch (~45 دقيقة + 3 دقائق تقييم 50 مريضًا؛ وصلنا عندها val_dice~0.73-0.74 وmedian~0.815!)
