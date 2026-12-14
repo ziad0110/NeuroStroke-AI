@@ -1,0 +1,180 @@
+{
+  "weights_file": "isles2022_hybrid_resunet3d_vit.pt",
+  "cases": [
+    {
+      "subject_id": "sub-strokecase0013",
+      "gt_volume_ml": 29.16,
+      "pred_volume_ml": 38.912,
+      "abs_error_ml": 9.752,
+      "dice": 0.8126
+    },
+    {
+      "subject_id": "sub-strokecase0022",
+      "gt_volume_ml": 1.304,
+      "pred_volume_ml": 0.896,
+      "abs_error_ml": 0.408,
+      "dice": 0.7855
+    },
+    {
+      "subject_id": "sub-strokecase0027",
+      "gt_volume_ml": 6.576,
+      "pred_volume_ml": 1.424,
+      "abs_error_ml": 5.152,
+      "dice": 0.338
+    },
+    {
+      "subject_id": "sub-strokecase0030",
+      "gt_volume_ml": 0.512,
+      "pred_volume_ml": 0.704,
+      "abs_error_ml": 0.192,
+      "dice": 0.3026
+    },
+    {
+      "subject_id": "sub-strokecase0077",
+      "gt_volume_ml": 40.432,
+      "pred_volume_ml": 32.464,
+      "abs_error_ml": 7.968,
+      "dice": 0.8308
+    },
+    {
+      "subject_id": "sub-strokecase0088",
+      "gt_volume_ml": 0.44,
+      "pred_volume_ml": 0.504,
+      "abs_error_ml": 0.064,
+      "dice": 0.8305
+    },
+    {
+      "subject_id": "sub-strokecase0092",
+      "gt_volume_ml": 66.032,
+      "pred_volume_ml": 54.84,
+      "abs_error_ml": 11.192,
+      "dice": 0.7233
+    },
+    {
+      "subject_id": "sub-strokecase0093",
+      "gt_volume_ml": 0.336,
+      "pred_volume_ml": 0.52,
+      "abs_error_ml": 0.184,
+      "dice": 0.7664
+    },
+    {
+      "subject_id": "sub-strokecase0097",
+      "gt_volume_ml": 7.28,
+      "pred_volume_ml": 8.432,
+      "abs_error_ml": 1.152,
+      "dice": 0.778
+    },
+    {
+      "subject_id": "sub-strokecase0111",
+      "gt_volume_ml": 0.184,
+      "pred_volume_ml": 0.176,
+      "abs_error_ml": 0.008,
+      "dice": 0.9333
+    },
+    {
+      "subject_id": "sub-strokecase0119",
+      "gt_volume_ml": 0.56,
+      "pred_volume_ml": 0.504,
+      "abs_error_ml": 0.056,
+      "dice": 0.9023
+    },
+    {
+      "subject_id": "sub-strokecase0124",
+      "gt_volume_ml": 3.344,
+      "pred_volume_ml": 3.528,
+      "abs_error_ml": 0.184,
+      "dice": 0.9034
+    },
+    {
+      "subject_id": "sub-strokecase0145",
+      "gt_volume_ml": 4.848,
+      "pred_volume_ml": 4.712,
+      "abs_error_ml": 0.136,
+      "dice": 0.8854
+    },
+    {
+      "subject_id": "sub-strokecase0150",
+      "gt_volume_ml": 0.0,
+      "pred_volume_ml": 0.192,
+      "abs_error_ml": 0.192,
+      "dice": 0.0
+    },
+    {
+      "subject_id": "sub-strokecase0157",
+      "gt_volume_ml": 3.536,
+      "pred_volume_ml": 4.144,
+      "abs_error_ml": 0.608,
+      "dice": 0.875
+    },
+    {
+      "subject_id": "sub-strokecase0160",
+      "gt_volume_ml": 4.432,
+      "pred_volume_ml": 3.256,
+      "abs_error_ml": 1.176,
+      "dice": 0.666
+    },
+    {
+      "subject_id": "sub-strokecase0168",
+      "gt_volume_ml": 30.536,
+      "pred_volume_ml": 32.312,
+      "abs_error_ml": 1.776,
+      "dice": 0.8707
+    },
+    {
+      "subject_id": "sub-strokecase0183",
+      "gt_volume_ml": 5.216,
+      "pred_volume_ml": 8.512,
+      "abs_error_ml": 3.296,
+      "dice": 0.7319
+    },
+    {
+      "subject_id": "sub-strokecase0199",
+      "gt_volume_ml": 9.7556,
+      "pred_volume_ml": 11.0349,
+      "abs_error_ml": 1.2793,
+      "dice": 0.8603
+    },
+    {
+      "subject_id": "sub-strokecase0214",
+      "gt_volume_ml": 2.696,
+      "pred_volume_ml": 2.176,
+      "abs_error_ml": 0.52,
+      "dice": 0.7586
+    },
+    {
+      "subject_id": "sub-strokecase0236",
+      "gt_volume_ml": 28.0065,
+      "pred_volume_ml": 29.2291,
+      "abs_error_ml": 1.2226,
+      "dice": 0.8474
+    },
+    {
+      "subject_id": "sub-strokecase0237",
+      "gt_volume_ml": 79.248,
+      "pred_volume_ml": 79.784,
+      "abs_error_ml": 0.536,
+      "dice": 0.9347
+    },
+    {
+      "subject_id": "sub-strokecase0243",
+      "gt_volume_ml": 8.199,
+      "pred_volume_ml": 9.9132,
+      "abs_error_ml": 1.7142,
+      "dice": 0.8845
+    },
+    {
+      "subject_id": "sub-strokecase0245",
+      "gt_volume_ml": 14.9866,
+      "pred_volume_ml": 15.901,
+      "abs_error_ml": 0.9144,
+      "dice": 0.8721
+    },
+    {
+      "subject_id": "sub-strokecase0248",
+      "gt_volume_ml": 16.0136,
+      "pred_volume_ml": 25.744,
+      "abs_error_ml": 9.7304,
+      "dice": 0.476
+    }
+  ]
+}

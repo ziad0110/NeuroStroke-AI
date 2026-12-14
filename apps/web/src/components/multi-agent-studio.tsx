@@ -60,6 +60,19 @@ type MultiAgentResult = {
   modality_track: string;
   research_use_only: boolean;
   review_gate: string;
+  conformal_guarantee?: {
+    method?: string;
+    target_coverage?: number;
+    empirical_test_coverage?: number;
+    prediction_set?: string[];
+    set_size?: number;
+    is_singleton?: boolean;
+    js_deferral_threshold?: number;
+    js_deferral_recommended?: boolean;
+    volume_lower_ml?: number;
+    volume_upper_ml?: number;
+    half_width_ml?: number;
+  } | null;
   agents: AgentRecord[];
   symbolic_rules: SymbolicRule[];
   ontology_concepts: OntologyConcept[];
@@ -384,6 +397,19 @@ export function MultiAgentStudio() {
                   : 'Research Consensus — Human Sign-off'}
             </Badge>
             <Badge tone="neutral">{result.modality_track}</Badge>
+            {result.conformal_guarantee && (
+              <Badge tone="teal">
+                {result.conformal_guarantee.prediction_set
+                  ? ar
+                    ? `ضمان توافقي 90%: {${result.conformal_guarantee.prediction_set.join('، ')}}`
+                    : `90% Conformal Set: {${result.conformal_guarantee.prediction_set.join(', ')}}`
+                  : result.conformal_guarantee.volume_lower_ml !== undefined
+                    ? ar
+                      ? `حجم مضمون 90%: [${result.conformal_guarantee.volume_lower_ml}–${result.conformal_guarantee.volume_upper_ml}] مل`
+                      : `90% Conformal Vol: [${result.conformal_guarantee.volume_lower_ml}–${result.conformal_guarantee.volume_upper_ml}] mL`
+                    : '90% Conformal'}
+              </Badge>
+            )}
           </div>
         </div>
 

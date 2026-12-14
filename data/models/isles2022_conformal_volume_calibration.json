@@ -1,0 +1,31 @@
+{
+  "generated_at_utc": "2026-12-14T23:27:55.631976+00:00",
+  "weights_file": "isles2022_hybrid_resunet3d_vit.pt",
+  "nonconformity_formula": "|V_pred - V_gt| / sqrt(V_pred + 1.0)",
+  "val_calibration_patients": 25,
+  "test_evaluation_patients": 50,
+  "test_volume_mae_ml": 3.132,
+  "test_volume_pearson_r": 0.9801,
+  "conformal_volume_bounds": {
+    "coverage_90": {
+      "alpha": 0.1,
+      "target_coverage": 0.9,
+      "q_hat_normalized": 1.88156,
+      "empirical_test_coverage": 0.92,
+      "covered_cases": 46,
+      "total_test_cases": 50,
+      "mean_half_width_ml": 7.08,
+      "median_half_width_ml": 4.94
+    },
+    "coverage_95": {
+      "alpha": 0.05,
+      "target_coverage": 0.95,
+      "q_hat_normalized": 3.3091,
+      "empirical_test_coverage": 1.0,
+      "covered_cases": 50,
+      "total_test_cases": 50,
+      "mean_half_width_ml": 12.44,
+      "median_half_width_ml": 8.69
+    }
+  }
+}

@@ -1,0 +1,458 @@
+{
+  "generated_at_utc": "2026-12-14T23:06:05.025906+00:00",
+  "weights_file": "bhsd_hybrid_moe_guided_single_class.pt",
+  "cnn_backbone": "convnext_tiny",
+  "vit_backbone": "swin_tiny_patch4_window7_224",
+  "temperature_T": 2.0881,
+  "val_calibration_samples": 229,
+  "test_evaluation_samples": 202,
+  "classes": [
+    "epidural",
+    "intraparenchymal",
+    "intraventricular",
+    "subarachnoid",
+    "subdural"
+  ],
+  "risk_coverage_deferral": {
+    "msp_baseline": {
+      "base_accuracy": 0.5446,
+      "aurc": 0.35396,
+      "oracle_aurc": 0.1256,
+      "e_aurc": 0.22836,
+      "accuracy_at_80_coverage": 0.5617,
+      "accuracy_at_70_coverage": 0.5957,
+      "curve": [
+        {
+          "coverage": 0.401,
+          "accuracy": 0.6914,
+          "risk": 0.3086,
+          "n_kept": 81,
+          "threshold": 0.31624
+        },
+        {
+          "coverage": 0.4505,
+          "accuracy": 0.6593,
+          "risk": 0.3407,
+          "n_kept": 91,
+          "threshold": 0.32594
+        },
+        {
+          "coverage": 0.5,
+          "accuracy": 0.6436,
+          "risk": 0.3564,
+          "n_kept": 101,
+          "threshold": 0.33443
+        },
+        {
+          "coverage": 0.5495,
+          "accuracy": 0.6486,
+          "risk": 0.3514,
+          "n_kept": 111,
+          "threshold": 0.34721
+        },
+        {
+          "coverage": 0.599,
+          "accuracy": 0.6281,
+          "risk": 0.3719,
+          "n_kept": 121,
+          "threshold": 0.37297
+        },
+        {
+          "coverage": 0.6485,
+          "accuracy": 0.6107,
+          "risk": 0.3893,
+          "n_kept": 131,
+          "threshold": 0.40525
+        },
+        {
+          "coverage": 0.698,
+          "accuracy": 0.5957,
+          "risk": 0.4043,
+          "n_kept": 141,
+          "threshold": 0.42485
+        },
+        {
+          "coverage": 0.7525,
+          "accuracy": 0.5789,
+          "risk": 0.4211,
+          "n_kept": 152,
+          "threshold": 0.44017
+        },
+        {
+          "coverage": 0.802,
+          "accuracy": 0.5617,
+          "risk": 0.4383,
+          "n_kept": 162,
+          "threshold": 0.49076
+        },
+        {
+          "coverage": 0.8515,
+          "accuracy": 0.5523,
+          "risk": 0.4477,
+          "n_kept": 172,
+          "threshold": 0.53386
+        },
+        {
+          "coverage": 0.901,
+          "accuracy": 0.544,
+          "risk": 0.456,
+          "n_kept": 182,
+          "threshold": 0.56744
+        },
+        {
+          "coverage": 0.9505,
+          "accuracy": 0.5573,
+          "risk": 0.4427,
+          "n_kept": 192,
+          "threshold": 0.61574
+        },
+        {
+          "coverage": 1.0,
+          "accuracy": 0.5446,
+          "risk": 0.4554,
+          "n_kept": 202,
+          "threshold": 0.66668
+        }
+      ]
+    },
+    "entropy_baseline": {
+      "base_accuracy": 0.5446,
+      "aurc": 0.34445,
+      "oracle_aurc": 0.1256,
+      "e_aurc": 0.21886,
+      "accuracy_at_80_coverage": 0.5802,
+      "accuracy_at_70_coverage": 0.617,
+      "curve": [
+        {
+          "coverage": 0.401,
+          "accuracy": 0.6914,
+          "risk": 0.3086,
+          "n_kept": 81,
+          "threshold": 0.64463
+        },
+        {
+          "coverage": 0.4505,
+          "accuracy": 0.6703,
+          "risk": 0.3297,
+          "n_kept": 91,
+          "threshold": 0.65757
+        },
+        {
+          "coverage": 0.5,
+          "accuracy": 0.6535,
+          "risk": 0.3465,
+          "n_kept": 101,
+          "threshold": 0.66987
+        },
+        {
+          "coverage": 0.5495,
+          "accuracy": 0.6396,
+          "risk": 0.3604,
+          "n_kept": 111,
+          "threshold": 0.68957
+        },
+        {
+          "coverage": 0.599,
+          "accuracy": 0.6198,
+          "risk": 0.3802,
+          "n_kept": 121,
+          "threshold": 0.71514
+        },
+        {
+          "coverage": 0.6485,
+          "accuracy": 0.626,
+          "risk": 0.374,
+          "n_kept": 131,
+          "threshold": 0.73696
+        },
+        {
+          "coverage": 0.698,
+          "accuracy": 0.617,
+          "risk": 0.383,
+          "n_kept": 141,
+          "threshold": 0.76325
+        },
+        {
+          "coverage": 0.7525,
+          "accuracy": 0.6053,
+          "risk": 0.3947,
+          "n_kept": 152,
+          "threshold": 0.7805
+        },
+        {
+          "coverage": 0.802,
+          "accuracy": 0.5802,
+          "risk": 0.4198,
+          "n_kept": 162,
+          "threshold": 0.80595
+        },
+        {
+          "coverage": 0.8515,
+          "accuracy": 0.5756,
+          "risk": 0.4244,
+          "n_kept": 172,
+          "threshold": 0.83676
+        },
+        {
+          "coverage": 0.901,
+          "accuracy": 0.5604,
+          "risk": 0.4396,
+          "n_kept": 182,
+          "threshold": 0.85796
+        },
+        {
+          "coverage": 0.9505,
+          "accuracy": 0.5521,
+          "risk": 0.4479,
+          "n_kept": 192,
+          "threshold": 0.89389
+        },
+        {
+          "coverage": 1.0,
+          "accuracy": 0.5446,
+          "risk": 0.4554,
+          "n_kept": 202,
+          "threshold": 0.94652
+        }
+      ]
+    },
+    "js_disagreement_only": {
+      "base_accuracy": 0.5446,
+      "aurc": 0.31689,
+      "oracle_aurc": 0.1256,
+      "e_aurc": 0.1913,
+      "accuracy_at_80_coverage": 0.6049,
+      "accuracy_at_70_coverage": 0.6241,
+      "curve": [
+        {
+          "coverage": 0.401,
+          "accuracy": 0.679,
+          "risk": 0.321,
+          "n_kept": 81,
+          "threshold": 0.05764
+        },
+        {
+          "coverage": 0.4505,
+          "accuracy": 0.6593,
+          "risk": 0.3407,
+          "n_kept": 91,
+          "threshold": 0.0839
+        },
+        {
+          "coverage": 0.5,
+          "accuracy": 0.6436,
+          "risk": 0.3564,
+          "n_kept": 101,
+          "threshold": 0.10022
+        },
+        {
+          "coverage": 0.5495,
+          "accuracy": 0.6396,
+          "risk": 0.3604,
+          "n_kept": 111,
+          "threshold": 0.12992
+        },
+        {
+          "coverage": 0.599,
+          "accuracy": 0.6446,
+          "risk": 0.3554,
+          "n_kept": 121,
+          "threshold": 0.15127
+        },
+        {
+          "coverage": 0.6485,
+          "accuracy": 0.626,
+          "risk": 0.374,
+          "n_kept": 131,
+          "threshold": 0.20131
+        },
+        {
+          "coverage": 0.698,
+          "accuracy": 0.6241,
+          "risk": 0.3759,
+          "n_kept": 141,
+          "threshold": 0.25527
+        },
+        {
+          "coverage": 0.7525,
+          "accuracy": 0.6053,
+          "risk": 0.3947,
+          "n_kept": 152,
+          "threshold": 0.3377
+        },
+        {
+          "coverage": 0.802,
+          "accuracy": 0.6049,
+          "risk": 0.3951,
+          "n_kept": 162,
+          "threshold": 0.40109
+        },
+        {
+          "coverage": 0.8515,
+          "accuracy": 0.593,
+          "risk": 0.407,
+          "n_kept": 172,
+          "threshold": 0.48315
+        },
+        {
+          "coverage": 0.901,
+          "accuracy": 0.5714,
+          "risk": 0.4286,
+          "n_kept": 182,
+          "threshold": 0.57335
+        },
+        {
+          "coverage": 0.9505,
+          "accuracy": 0.5469,
+          "risk": 0.4531,
+          "n_kept": 192,
+          "threshold": 0.63918
+        },
+        {
+          "coverage": 1.0,
+          "accuracy": 0.5446,
+          "risk": 0.4554,
+          "n_kept": 202,
+          "threshold": 0.82311
+        }
+      ]
+    },
+    "proposed_js_entropy_fusion": {
+      "base_accuracy": 0.5446,
+      "aurc": 0.31689,
+      "oracle_aurc": 0.1256,
+      "e_aurc": 0.1913,
+      "accuracy_at_80_coverage": 0.6049,
+      "accuracy_at_70_coverage": 0.6241,
+      "curve": [
+        {
+          "coverage": 0.401,
+          "accuracy": 0.679,
+          "risk": 0.321,
+          "n_kept": 81,
+          "threshold": 0.05764
+        },
+        {
+          "coverage": 0.4505,
+          "accuracy": 0.6593,
+          "risk": 0.3407,
+          "n_kept": 91,
+          "threshold": 0.0839
+        },
+        {
+          "coverage": 0.5,
+          "accuracy": 0.6436,
+          "risk": 0.3564,
+          "n_kept": 101,
+          "threshold": 0.10022
+        },
+        {
+          "coverage": 0.5495,
+          "accuracy": 0.6396,
+          "risk": 0.3604,
+          "n_kept": 111,
+          "threshold": 0.12992
+        },
+        {
+          "coverage": 0.599,
+          "accuracy": 0.6446,
+          "risk": 0.3554,
+          "n_kept": 121,
+          "threshold": 0.15127
+        },
+        {
+          "coverage": 0.6485,
+          "accuracy": 0.626,
+          "risk": 0.374,
+          "n_kept": 131,
+          "threshold": 0.20131
+        },
+        {
+          "coverage": 0.698,
+          "accuracy": 0.6241,
+          "risk": 0.3759,
+          "n_kept": 141,
+          "threshold": 0.25527
+        },
+        {
+          "coverage": 0.7525,
+          "accuracy": 0.6053,
+          "risk": 0.3947,
+          "n_kept": 152,
+          "threshold": 0.3377
+        },
+        {
+          "coverage": 0.802,
+          "accuracy": 0.6049,
+          "risk": 0.3951,
+          "n_kept": 162,
+          "threshold": 0.40109
+        },
+        {
+          "coverage": 0.8515,
+          "accuracy": 0.593,
+          "risk": 0.407,
+          "n_kept": 172,
+          "threshold": 0.48315
+        },
+        {
+          "coverage": 0.901,
+          "accuracy": 0.5714,
+          "risk": 0.4286,
+          "n_kept": 182,
+          "threshold": 0.57335
+        },
+        {
+          "coverage": 0.9505,
+          "accuracy": 0.5469,
+          "risk": 0.4531,
+          "n_kept": 192,
+          "threshold": 0.63918
+        },
+        {
+          "coverage": 1.0,
+          "accuracy": 0.5446,
+          "risk": 0.4554,
+          "n_kept": 202,
+          "threshold": 0.82311
+        }
+      ]
+    },
+    "val_selected_lambda_js": 1.0,
+    "js_deferral_threshold_80pct": 0.3526
+  },
+  "conformal_prediction": {
+    "coverage_90": {
+      "alpha": 0.1,
+      "target_coverage": 0.9,
+      "lac": {
+        "q_hat": 0.91702,
+        "empirical_test_coverage": 0.8218,
+        "avg_set_size": 2.817,
+        "singleton_rate": 0.0693
+      },
+      "aps": {
+        "q_hat": 0.93496,
+        "empirical_test_coverage": 0.9257,
+        "avg_set_size": 4.153,
+        "singleton_rate": 0.0
+      }
+    },
+    "coverage_95": {
+      "alpha": 0.05,
+      "target_coverage": 0.95,
+      "lac": {
+        "q_hat": 0.93419,
+        "empirical_test_coverage": 0.8861,
+        "avg_set_size": 3.485,
+        "singleton_rate": 0.0
+      },
+      "aps": {
+        "q_hat": 0.96155,
+        "empirical_test_coverage": 0.9851,
+        "avg_set_size": 4.772,
+        "singleton_rate": 0.0
+      }
+    }
+  }
+}

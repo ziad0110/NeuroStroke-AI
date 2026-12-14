@@ -208,6 +208,30 @@ def multi_agent_research_benchmarks(_user=Depends(current_user)):
             except Exception:
                 continue
 
+    conformal_calibrations: dict[str, Any] = {}
+    for key, path in [
+        ("bhsd_ct", bhsd_dir / "conformal_and_deferral_calibration.json"),
+        ("isles_mri_3d", MODELS_DIR / "isles2022_conformal_volume_calibration.json"),
+    ]:
+        if path.is_file():
+            try:
+                conformal_calibrations[key] = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+
+    mri_fig_dir = MODELS_DIR / "figures"
+    if mri_fig_dir.is_dir():
+        for img_p in sorted(mri_fig_dir.glob("*.png")):
+            try:
+                figures.append(
+                    {
+                        "name": img_p.name,
+                        "png_base64": base64.b64encode(img_p.read_bytes()).decode("ascii"),
+                    }
+                )
+            except Exception:
+                continue
+
     return {
         "research_use_only": True,
         "model_service_health": _probe_model_service_health(),
@@ -216,6 +240,7 @@ def multi_agent_research_benchmarks(_user=Depends(current_user)):
         "ablation_reports": ablation_reports,
         "cv5_reports": cv5_reports,
         "isles_evaluations": isles_evals,
+        "conformal_calibrations": conformal_calibrations,
         "model_cards": model_cards,
         "figures": figures,
     }

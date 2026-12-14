@@ -20,11 +20,76 @@ Research Use Only — Not for Clinical Diagnosis or Treatment Decisions.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import json
+import math
+from pathlib import Path
 from typing import Any
 
 from .neuro_symbolic import interpret_lesion_evidence
 
-ORCHESTRATOR_VERSION = "multi-agent-neuro-symbolic-v1"
+ORCHESTRATOR_VERSION = "multi-agent-neuro-symbolic-v1.1-conformal"
+MODELS_ROOT = Path(__file__).resolve().parents[3] / "data" / "models"
+
+
+def _load_json_safe(path: Path) -> dict[str, Any] | None:
+    try:
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return None
+
+
+def _compute_mri_conformal_volume_90(vol_ml: float) -> dict[str, Any] | None:
+    cal = _load_json_safe(MODELS_ROOT / "isles2022_conformal_volume_calibration.json")
+    if not cal:
+        return None
+    c90 = (cal.get("conformal_volume_bounds") or {}).get("coverage_90")
+    if not c90 or c90.get("q_hat_normalized") is None:
+        return None
+    q_hat = float(c90["q_hat_normalized"])
+    half_w = q_hat * math.sqrt(max(0.0, vol_ml) + 1.0)
+    lo = max(0.0, vol_ml - half_w)
+    hi = vol_ml + half_w
+    return {
+        "method": "Locally-Adaptive Normalized Split Conformal Regression",
+        "target_coverage": 0.90,
+        "empirical_test_coverage": c90.get("empirical_test_coverage"),
+        "volume_lower_ml": round(lo, 2),
+        "volume_upper_ml": round(hi, 2),
+        "half_width_ml": round(half_w, 2),
+    }
+
+
+def _compute_ct_conformal_set_90(probs: dict[str, float], js: float) -> dict[str, Any] | None:
+    cal = _load_json_safe(MODELS_ROOT / "bhsd_hybrid" / "conformal_and_deferral_calibration.json")
+    if not cal or not probs:
+        return None
+    c90 = ((cal.get("conformal_prediction") or {}).get("coverage_90") or {}).get("aps")
+    if not c90 or c90.get("q_hat") is None:
+        return None
+    q_hat = float(c90["q_hat"])
+    ordered = sorted(probs.items(), key=lambda kv: -float(kv[1]))
+    pred_set: list[str] = []
+    cum = 0.0
+    for cls, p in ordered:
+        pred_set.append(cls)
+        cum += float(p)
+        if cum >= q_hat:
+            break
+    if not pred_set:
+        pred_set = [ordered[0][0]]
+    js_thr = float((cal.get("risk_coverage_deferral") or {}).get("js_deferral_threshold_80pct", 0.25))
+    return {
+        "method": "Distribution-Free Split Conformal Prediction (APS)",
+        "target_coverage": 0.90,
+        "empirical_test_coverage": c90.get("empirical_test_coverage"),
+        "prediction_set": pred_set,
+        "set_size": len(pred_set),
+        "is_singleton": len(pred_set) == 1,
+        "js_deferral_threshold": js_thr,
+        "js_deferral_recommended": bool(js >= js_thr),
+    }
 
 ICH_ONTOLOGY: dict[str, dict[str, Any]] = {
     "epidural": {
@@ -327,29 +392,47 @@ def run_multi_agent_mri_review(
     # Agent 4: Uncertainty & Calibration Arbiter Agent
     mc_var = unc.get("mean_mc_variance")
     ece = unc.get("ece")
+    conformal_mri = _compute_mri_conformal_volume_90(vol_ml)
     escalate = bool(
         is_smoke or (mc_var is not None and float(mc_var) > 0.06) or (ece is not None and float(ece) > 0.12)
     )
     review_gate = "mandatory_specialist_escalation" if escalate else "human_expert_review_recommended"
+    conf_en = (
+        f" 90% Conformal Volume Interval: [{conformal_mri['volume_lower_ml']:.2f}, {conformal_mri['volume_upper_ml']:.2f}] mL."
+        if conformal_mri
+        else ""
+    )
+    conf_ar = (
+        f" مجال الثقة التوافقي المضمون (90%): [{conformal_mri['volume_lower_ml']:.2f}, {conformal_mri['volume_upper_ml']:.2f}] مل."
+        if conformal_mri
+        else ""
+    )
     a4 = {
         "agent_id": "agent_4_uncertainty_arbiter",
-        "role_en": "Uncertainty & Consensus Arbiter Agent (TrustMap)",
-        "role_ar": "وكيل التحكيم وعدم اليقين (TrustMap)",
+        "role_en": "Uncertainty & Conformal Arbiter Agent (TrustMap + Split Conformal)",
+        "role_ar": "وكيل التحكيم وعدم اليقين التوافقي (TrustMap + Conformal)",
         "status": "escalated" if escalate else "completed",
         "summary_en": (
-            "Elevated epistemic uncertainty or smoke checkpoint detected; escalated for human review."
-            if escalate
-            else "Calibration and epistemic variance within expected research bounds; RUO human sign-off retained."
+            (
+                "Elevated epistemic uncertainty or smoke checkpoint detected; escalated for human review."
+                if escalate
+                else "Calibration and epistemic variance within expected research bounds; RUO human sign-off retained."
+            )
+            + conf_en
         ),
         "summary_ar": (
-            "تم رصد ارتفاع في عدم اليقين أو استخدام أوزان تجريبية؛ تم تصعيد الحالة للمراجعة البشرية الإلزامية."
-            if escalate
-            else "مؤشرات عدم اليقين والمعايرة ضمن النطاق البحثي المقبول مع بقاء المراجعة البشرية إلزامية."
+            (
+                "تم رصد ارتفاع في عدم اليقين أو استخدام أوزان تجريبية؛ تم تصعيد الحالة للمراجعة البشرية الإلزامية."
+                if escalate
+                else "مؤشرات عدم اليقين والمعايرة ضمن النطاق البحثي المقبول مع بقاء المراجعة البشرية إلزامية."
+            )
+            + conf_ar
         ),
         "evidence": {
             "mean_mc_variance": mc_var,
             "ece": ece,
             "review_gate": review_gate,
+            "conformal_guarantee": conformal_mri,
         },
     }
 
@@ -385,6 +468,7 @@ def run_multi_agent_mri_review(
         "modality_track": "MRI_3D_ISCHEMIC",
         "research_use_only": True,
         "review_gate": review_gate,
+        "conformal_guarantee": conformal_mri,
         "agents": [a1, a2, a3, a4, a5],
         "symbolic_rules": all_rules,
         "ontology_concepts": all_concepts,
@@ -494,20 +578,33 @@ def run_multi_agent_ct_review(
         },
     }
 
-    # Agent 4: CNN-vs-ViT Disagreement & Uncertainty Arbiter Agent
+    # Agent 4: CNN-vs-ViT Disagreement & Conformal Uncertainty Arbiter Agent
     js = float(agents_info.get("disagreement_js", 0.0))
     agree_status = str(agents_info.get("agreement_status", "high_consensus"))
+    conformal_ct = _compute_ct_conformal_set_90(probs, js)
+    js_defer = bool(conformal_ct and conformal_ct.get("js_deferral_recommended"))
     low_conf = max(probs.values(), default=0.0) < 0.65 and is_hemorrhagic
-    escalate = agree_status == "conflict_review_required" or js >= 0.25 or low_conf
+    escalate = agree_status == "conflict_review_required" or js >= 0.25 or js_defer or low_conf
     review_gate = "mandatory_specialist_escalation" if escalate else "human_expert_review_recommended"
+    cset_en = (
+        f" 90% Conformal Set: {{{', '.join(conformal_ct['prediction_set'])}}}."
+        if conformal_ct
+        else ""
+    )
+    cset_ar = (
+        f" مجموعة التنبؤ التوافقية المضمونة (90%): {{{'، '.join(conformal_ct['prediction_set'])}}}."
+        if conformal_ct
+        else ""
+    )
     a4 = {
         "agent_id": "agent_4_uncertainty_arbiter",
-        "role_en": "CNN-vs-ViT Consensus & Uncertainty Arbiter Agent",
-        "role_ar": "وكيل التحكيم وتوافق الوكلاء (CNN مقابل ViT)",
+        "role_en": "CNN-vs-ViT Disagreement & Conformal Arbiter Agent",
+        "role_ar": "وكيل التحكيم التوافقي وتباين الوكلاء (CNN مقابل ViT)",
         "status": "escalated" if escalate else "completed",
         "summary_en": (
             f"CNN-vs-ViT JS disagreement={js:.3f} ({agree_status}); "
             + ("escalated for mandatory expert review." if escalate else "strong inter-branch consensus.")
+            + cset_en
         ),
         "summary_ar": (
             f"مؤشر اختلاف CNN عن ViT هو ({js:.3f}) — "
@@ -516,12 +613,14 @@ def run_multi_agent_ct_review(
                 if escalate
                 else "توافق قوي بين فرعَي CNN وViT."
             )
+            + cset_ar
         ),
         "evidence": {
             "disagreement_js": round(js, 4),
             "agreement_status": agree_status,
             "temperature_T": ct_prediction.get("temperature_T"),
             "review_gate": review_gate,
+            "conformal_guarantee": conformal_ct,
         },
     }
 
@@ -632,6 +731,7 @@ def run_multi_agent_ct_review(
         "modality_track": "CT_HEMORRHAGIC",
         "research_use_only": True,
         "review_gate": review_gate,
+        "conformal_guarantee": conformal_ct,
         "agents": [a1, a2, a3, a4, a5],
         "symbolic_rules": rules,
         "ontology_concepts": concepts,
