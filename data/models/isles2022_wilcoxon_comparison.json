@@ -1,0 +1,135 @@
+{
+  "common_subjects": 50,
+  "baseline_arch": "ResUNet3D",
+  "baseline_sequences": [
+    "DWI",
+    "ADC"
+  ],
+  "proposed_arch": "HybridResUNet3DViT",
+  "proposed_sequences": [
+    "DWI",
+    "ADC"
+  ],
+  "metrics": {
+    "dice": {
+      "n_paired_cases": 49,
+      "baseline_ci95": {
+        "mean": 0.744,
+        "ci_low": 0.6714,
+        "ci_high": 0.8024
+      },
+      "proposed_ci95": {
+        "mean": 0.7579,
+        "ci_low": 0.697,
+        "ci_high": 0.8092
+      },
+      "wilcoxon_test": {
+        "n_pairs": 49,
+        "mean_diff_b_minus_a": 0.01384,
+        "statistic": 525.0,
+        "p_value": 0.686401,
+        "significant_p05": false
+      }
+    },
+    "iou": {
+      "n_paired_cases": 49,
+      "baseline_ci95": {
+        "mean": 0.6357,
+        "ci_low": 0.5693,
+        "ci_high": 0.6938
+      },
+      "proposed_ci95": {
+        "mean": 0.6428,
+        "ci_low": 0.5833,
+        "ci_high": 0.6966
+      },
+      "wilcoxon_test": {
+        "n_pairs": 49,
+        "mean_diff_b_minus_a": 0.00712,
+        "statistic": 507.0,
+        "p_value": 0.553275,
+        "significant_p05": false
+      }
+    },
+    "lesion_f1": {
+      "n_paired_cases": 49,
+      "baseline_ci95": {
+        "mean": 0.677,
+        "ci_low": 0.608,
+        "ci_high": 0.7402
+      },
+      "proposed_ci95": {
+        "mean": 0.698,
+        "ci_low": 0.6343,
+        "ci_high": 0.758
+      },
+      "wilcoxon_test": {
+        "n_pairs": 49,
+        "mean_diff_b_minus_a": 0.02101,
+        "statistic": 284.0,
+        "p_value": 0.316048,
+        "significant_p05": false
+      }
+    },
+    "hd95_mm": {
+      "n_paired_cases": 47,
+      "baseline_ci95": {
+        "mean": 8.9725,
+        "ci_low": 5.575,
+        "ci_high": 13.0014
+      },
+      "proposed_ci95": {
+        "mean": 10.1543,
+        "ci_low": 6.7851,
+        "ci_high": 14.0474
+      },
+      "wilcoxon_test": {
+        "n_pairs": 47,
+        "mean_diff_b_minus_a": 1.1818,
+        "statistic": 220.0,
+        "p_value": 0.122666,
+        "significant_p05": false
+      }
+    },
+    "abs_volume_diff_ml": {
+      "n_paired_cases": 50,
+      "baseline_ci95": {
+        "mean": 3.6759,
+        "ci_low": 1.9929,
+        "ci_high": 6.0429
+      },
+      "proposed_ci95": {
+        "mean": 3.1639,
+        "ci_low": 1.9985,
+        "ci_high": 4.7178
+      },
+      "wilcoxon_test": {
+        "n_pairs": 50,
+        "mean_diff_b_minus_a": -0.51195,
+        "statistic": 521.5,
+        "p_value": 0.652885,
+        "significant_p05": false
+      }
+    },
+    "brier_score": {
+      "n_paired_cases": 50,
+      "baseline_ci95": {
+        "mean": 0.0007,
+        "ci_low": 0.0004,
+        "ci_high": 0.0009
+      },
+      "proposed_ci95": {
+        "mean": 0.0006,
+        "ci_low": 0.0004,
+        "ci_high": 0.0008
+      },
+      "wilcoxon_test": {
+        "n_pairs": 50,
+        "mean_diff_b_minus_a": -6e-05,
+        "statistic": 598.0,
+        "p_value": 0.708952,
+        "significant_p05": false
+      }
+    }
+  }
+}
